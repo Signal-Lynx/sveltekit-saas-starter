@@ -21,7 +21,6 @@ jobs:
       PRIVATE_SUPABASE_URL: "https://fake-test-url.supabase.co"
       PRIVATE_SUPABASE_ANON_KEY: "fake_anon_key_for_ci"
       PRIVATE_STRIPE_API_KEY: "sk_test_1234567890abcdef"
-      PRIVATE_STRIPE_WEBHOOK_SECRET: "whsec_ci_placeholder_for_build_checks"
       PRIVATE_SUPABASE_SERVICE_ROLE: "fake_service_role_for_ci"
       PRIVATE_SITE_ACCESS_PASSWORD: "ci_access_password"
       # Optional: if your code references this (safe if missing, but harmless to include)
@@ -34,9 +33,8 @@ jobs:
 
       # --- Beta purchase & product gates (safe fakes) ---
       PRIVATE_BETA_PURCHASE_PASSWORD: "ci_beta_purchase_pwd"
-      PRIVATE_BETA_PASSPHRASE_SignalShield_Beta: "ci_shield_beta"
-      PRIVATE_BETA_PASSPHRASE_LynxRelay_Beta: "ci_relay_beta"
-      PRIVATE_BETA_PASSPHRASE_KeyCommander_Beta: "ci_keycommander_beta"
+      PRIVATE_BETA_PASSPHRASE_Hoverboard_Beta: "ci_hover_beta"
+      PRIVATE_BETA_PASSPHRASE_TimelineC_Beta: "ci_timeline_beta"
 
       # --- Email (safe fakes) ---
       PRIVATE_DEFAULT_FROM_EMAIL: "ci-noreply@example.com"
@@ -65,13 +63,20 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Use Node.js 24
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: "npm"
+
+      - name: Record build runtime and crypto versions
+        run: |
+          node -p 'JSON.stringify({node: process.version, openssl: process.versions.openssl})'
+          npm --version
 
       - name: Install dependencies
         run: npm ci

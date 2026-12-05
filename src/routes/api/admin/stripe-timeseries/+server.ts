@@ -2,7 +2,6 @@
 import type { RequestHandler } from "./$types"
 import { error } from "@sveltejs/kit"
 import * as env from "$app/env/private"
-import { supabaseAdmin } from "#lib/server/supabaseAdmin.ts"
 import Stripe from "stripe"
 import { STRIPE_API_VERSION } from "#lib/server/stripe-version.ts"
 
@@ -242,17 +241,7 @@ async function collectUsingInvoicesRefundsCustomers(
 // Handler
 // -----------------------------
 export const GET: RequestHandler = async ({ url, locals }) => {
-  // --- SECURITY CHECK START ---
-  if (!locals.user) throw error(401, "Unauthorized")
-
-  const { data } = await supabaseAdmin
-    .from("profiles")
-    .select("is_admin")
-    .eq("id", locals.user.id)
-    .single()
-
-  if (!data?.is_admin) throw error(403, "Forbidden")
-  // --- SECURITY CHECK END ---
+  if (!locals.adminActor) throw error(403, "Forbidden")
 
   const monthsParam = clamp(
     Number(url.searchParams.get("months") ?? 12) || 12,

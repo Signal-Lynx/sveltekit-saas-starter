@@ -3,15 +3,18 @@ import { supabaseAdmin } from "#lib/server/supabaseAdmin.ts"
 import * as env from "$app/env/private"
 import Stripe from "stripe"
 import { STRIPE_API_VERSION } from "#lib/server/stripe-version.ts"
-import { building } from "$app/env"
 import { allProducts } from "#lib/data/products.ts"
+import { ensureStripeCustomer } from "#lib/server/stripe-customer-recovery.ts"
+import { randomUUID } from "node:crypto"
 
-// Route analysis imports this module without Stripe credentials.
-const stripe = building
-  ? (null as unknown as Stripe)
-  : new Stripe(env.PRIVATE_STRIPE_API_KEY!, {
-      apiVersion: STRIPE_API_VERSION,
-    })
+let stripeClient: Stripe | undefined
+function getStripe(): Stripe {
+  if (stripeClient) return stripeClient
+  const key = env.PRIVATE_STRIPE_API_KEY
+  if (!key) throw new Error("Missing PRIVATE_STRIPE_API_KEY")
+  stripeClient = new Stripe(key, { apiVersion: STRIPE_API_VERSION })
+  return stripeClient
+}
 
 // Minimal user shape used throughout the app (matches locals.user)
 type MinimalUser = { id: string; email?: string | null }
@@ -27,11 +30,6 @@ function toError(e: unknown): Error {
   } catch {
     return new Error("Unknown error")
   }
-}
-
-/** True when PostgREST `.single()` returns "no rows" (PGRST116). */
-function isNoRowsError(err: { code?: string } | null | undefined): boolean {
-  return !!err && err.code === "PGRST116"
 }
 
 /** Pick a primary subscription by status. */
@@ -67,7 +65,7 @@ async function listAllSubscriptionsForCustomer(customerId: string) {
   const out: Stripe.Subscription[] = []
 
   while (hasMore) {
-    const page = await stripe.subscriptions.list({
+    const page = await getStripe().subscriptions.list({
       customer: customerId,
       limit: pageSize,
       status: "all",
@@ -94,68 +92,59 @@ export const getOrCreateCustomerId = async ({
     return { error: new Error("User not found.") }
   }
 
-  // 1) Lookup existing mapping
-  const { data: dbCustomer, error: lookupErr } = await supabaseAdmin
-    .from("stripe_customers")
-    .select("stripe_customer_id")
-    .eq("user_id", user.id)
-    .single()
-
-  if (lookupErr && !isNoRowsError(lookupErr)) {
-    return { error: toError(lookupErr) }
-  }
-  if (dbCustomer?.stripe_customer_id) {
-    return { customerId: dbCustomer.stripe_customer_id }
-  }
-
-  // 2) Best-effort profile to enrich Stripe metadata
-  const { data: profile, error: profileErr } = await supabaseAdmin
-    .from("profiles")
-    .select("full_name, website, company_name")
-    .eq("id", user.id)
-    .single()
-
-  if (profileErr && !isNoRowsError(profileErr)) {
-    return { error: toError(profileErr) }
-  }
-
-  // 3) Create Stripe customer
-  let customer: Stripe.Response<Stripe.Customer>
   try {
-    customer = await stripe.customers.create({
-      email: user.email ?? undefined,
-      name: profile?.full_name ?? "",
-      metadata: {
-        user_id: user.id,
-        company_name: profile?.company_name ?? "",
-        website: profile?.website ?? "",
+    const customerId = await ensureStripeCustomer({
+      lookup: async () => {
+        const { data, error } = await supabaseAdmin
+          .from("stripe_customers")
+          .select("stripe_customer_id")
+          .eq("user_id", user.id)
+          .maybeSingle()
+        if (error) throw toError(error)
+        return data?.stripe_customer_id ?? null
+      },
+      create: async () => {
+        // Profile data is optional enrichment, not a checkout prerequisite.
+        const profile = await (async () => {
+          try {
+            const { data, error } = await supabaseAdmin
+              .from("profiles")
+              .select("full_name, website, company_name")
+              .eq("id", user.id)
+              .maybeSingle()
+            return error ? null : data
+          } catch {
+            return null
+          }
+        })()
+        const customer = await getStripe().customers.create(
+          {
+            ...(user.email ? { email: user.email } : {}),
+            name: profile?.full_name ?? "",
+            metadata: {
+              user_id: user.id,
+              company_name: profile?.company_name ?? "",
+              website: profile?.website ?? "",
+            },
+          },
+          { idempotencyKey: `website-customer:${randomUUID()}` },
+        )
+        return customer.id
+      },
+      persist: async (customerId) => {
+        const { error } = await supabaseAdmin
+          .from("stripe_customers")
+          .upsert(
+            { user_id: user.id, stripe_customer_id: customerId },
+            { onConflict: "user_id", ignoreDuplicates: true },
+          )
+        if (error) throw toError(error)
       },
     })
+    return { customerId }
   } catch (e) {
     return { error: toError(e) }
   }
-
-  if (!customer?.id) {
-    return { error: new Error("Unknown stripe user creation error") }
-  }
-
-  // 4) Persist mapping idempotently (avoid races/dupes)
-  const { error: upsertErr } = await supabaseAdmin
-    .from("stripe_customers")
-    .upsert(
-      {
-        user_id: user.id,
-        stripe_customer_id: customer.id,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" },
-    )
-
-  if (upsertErr) {
-    return { error: toError(upsertErr) }
-  }
-
-  return { customerId: customer.id }
 }
 
 export const fetchSubscription = async ({

@@ -96,6 +96,8 @@ export default [
   // Sanitizer regexes that intentionally include control chars
   {
     files: [
+      "src/lib/server/customer-access.ts",
+      "src/lib/server/website-diagnostics.ts",
       "src/routes/(internal)/admin/customers/+page.server.ts",
       "src/routes/(marketing)/contact_us/+page.server.ts",
     ],

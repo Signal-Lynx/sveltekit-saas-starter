@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write # needed for reviewdog PR annotations/comments
 
 jobs:
   format:
@@ -17,10 +16,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Use Node.js 24
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: "npm"
@@ -32,9 +33,22 @@ jobs:
       - name: Check code format
         run: npm run format:check
 
-      # Misspell: comment on PRs and fail on errors
+  # Separate runner: dependency install and formatting never receive write scope.
+  spelling:
+    name: Spelling annotations
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Run the existing spelling reporter at a fixed revision.
       - name: Find misspelled words
-        uses: reviewdog/action-misspell@v1
+        uses: reviewdog/action-misspell@7cea3d501cb3834c688e08c89ed77b71764d1784 # v1.30.1
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           reporter: github-pr-check
@@ -42,6 +56,7 @@ jobs:
           locale: "US" # or "UK" if you prefer British spelling
           path: "." # scan the repo; adjust if you want a narrower scope
           exclude: |
+            ./.git/*
             ./node_modules/*
             ./.svelte-kit/*
             ./dist/*

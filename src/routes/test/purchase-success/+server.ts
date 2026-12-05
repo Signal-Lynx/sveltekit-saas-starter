@@ -7,7 +7,7 @@ export const prerender = false
 
 // Keep paths centralized to avoid drift if routes are ever reorganized
 const LOGIN_ROUTE = "/login"
-const SUCCESS_ROUTE = "/account/purchase-success"
+const SUCCESS_ROUTE = "/account/purchase-success?preview=1"
 
 export const GET: RequestHandler = async ({ locals, url }) => {
   // Only available in development

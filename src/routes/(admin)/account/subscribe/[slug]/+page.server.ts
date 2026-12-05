@@ -8,6 +8,7 @@ import { getOrCreateCustomerId } from "#lib/server/subscription_helpers.ts"
 import type { PageServerLoad } from "./$types"
 import { lmFetch } from "#lib/server/subscription.ts"
 import { appendCfAccessHeaders } from "#lib/server/license-api.ts"
+import { checkoutAvailable, nativeLmRequest } from "#lib/server/lm-recovery.ts"
 
 // Keep the same Stripe API version used elsewhere in the project
 // Stripe API version is shared with all other server-side Stripe clients.
@@ -39,40 +40,7 @@ export const load: PageServerLoad = async ({
     throw redirect(303, `/login?next=${next}`)
   }
 
-  // --- START: HEALTH CHECK (Ported from Production) ---
-  const lmBase = env.PRIVATE_LICENSE_MANAGER_URL
-  const lmKey = env.PRIVATE_LICENSE_MANAGER_API_KEY
-  if (lmBase && lmKey) {
-    try {
-      const healthUrl = `${lmBase.replace(/\/+$/, "")}/api/v1/internal/user-entitlements/${user.id}`
-      const healthHeaders: Record<string, string> = {
-        "X-Internal-API-Key": lmKey,
-      }
-      appendCfAccessHeaders(healthHeaders)
-
-      const res = await lmFetch(healthUrl, {
-        method: "GET",
-        headers: healthHeaders,
-        firstTimeoutMs: 1500,
-        retryTimeoutMs: 2000,
-      })
-
-      if (!res.ok) {
-        throw new Error(
-          `License Manager health check failed with status ${res.status}`,
-        )
-      }
-    } catch (e) {
-      console.error(
-        "[Subscribe] License Manager health check failed, blocking purchase.",
-        e,
-      )
-      throw redirect(303, "/account/billing?error=checkout_unavailable")
-    }
-  }
-  // --- END: HEALTH CHECK ---
-
-  // Ensure Stripe is configured
+  // Ensure Stripe is configured; fail fast with a clear error
   const stripeApiKey = env.PRIVATE_STRIPE_API_KEY
   if (!stripeApiKey) {
     console.error("[Subscribe] Missing env.PRIVATE_STRIPE_API_KEY")
@@ -102,11 +70,45 @@ export const load: PageServerLoad = async ({
 
   // Only allow prices that exist in our product catalog
   const productToPurchase = allProducts.find(
-    (p) => p.stripe_price_id === priceId,
+    (p) => p.stripe_price_id === priceId && !p.hidden,
   )
   if (!productToPurchase) {
     console.warn(`[Subscribe] Blocked purchase of unknown price ID: ${priceId}`)
     throw error(400, { message: "Invalid plan selected." } as any)
+  }
+
+  // Preserve the original commercial protection: do not initiate a sale when
+  // the licensing backend cannot currently be reached. No new customer needs
+  // an existing entitlement; an authenticated empty array is a healthy result.
+  const lmBase = env.PRIVATE_LICENSE_MANAGER_URL?.replace(/\/+$/, "")
+  const lmKey = env.PRIVATE_LICENSE_MANAGER_API_KEY
+  const healthUrl = `${lmBase}/api/v1/internal/user-entitlements/${user.id}`
+  const healthHeaders = appendCfAccessHeaders({
+    Accept: "application/json",
+    "X-Internal-API-Key": lmKey ?? "",
+    "ngrok-skip-browser-warning": "true",
+  })
+  if (
+    !lmBase ||
+    !lmKey ||
+    !(await checkoutAvailable(
+      () =>
+        lmFetch(healthUrl, {
+          method: "GET",
+          headers: healthHeaders,
+          firstTimeoutMs: 1500,
+          retryTimeoutMs: 2000,
+        }),
+      () =>
+        nativeLmRequest(
+          healthUrl,
+          { method: "GET", headers: healthHeaders },
+          3000,
+        ),
+    ))
+  ) {
+    console.warn("[Subscribe] Licensing service unavailable; checkout paused.")
+    throw redirect(303, "/account/billing?error=checkout_unavailable")
   }
 
   // Resolve/ensure Stripe customer id for the current user
@@ -138,7 +140,7 @@ export const load: PageServerLoad = async ({
     line_items,
     customer: customerId,
     mode,
-    success_url: `${url.origin}/account/purchase-success`,
+    success_url: `${url.origin}/account/purchase-success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${url.origin}/account/billing`,
 
     // --- SECURITY & COMPLIANCE ---

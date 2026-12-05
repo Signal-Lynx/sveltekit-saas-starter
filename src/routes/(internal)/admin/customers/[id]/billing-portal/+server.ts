@@ -1,12 +1,12 @@
 // src/routes/(internal)/admin/customers/[id]/billing-portal/+server.ts
 import type { RequestHandler } from "./$types"
-import { redirect } from "@sveltejs/kit"
+import { error, redirect } from "@sveltejs/kit"
 import { openBillingPortalForUser } from "#lib/server/admin/customers.ts"
 import { audit } from "#lib/server/admin/audit.ts"
 
 function requireActorId(locals: App.Locals): string {
-  const id = locals?.user?.id
-  if (!id) throw redirect(303, "/login")
+  const id = locals.adminActor?.id
+  if (!id) throw error(403, "Forbidden")
   return id
 }
 

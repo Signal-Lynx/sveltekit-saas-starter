@@ -10,14 +10,14 @@ import { loadSubscriptionState } from "#lib/server/subscriptionLoader.ts"
  */
 const SLOW_COPY = [
   "Syncing your license status… this may take a few seconds.",
-  "License server is responding slowly. We’re retrying in the background.",
+  "License server is responding slowly. Please wait for the current request.",
   "Fetching entitlements… hold tight for a moment.",
   "We’re verifying your subscriptions—this is taking longer than usual.",
-  "Your access is safe—this is only a display delay. We’re syncing now.",
+  "License information is taking longer than usual.",
 ] as const
 
 const ERROR_COPY = [
-  "We couldn’t reach the license server. Your access is safe—this is only a display delay.",
+  "We couldn’t reach the license server. Your current license status is temporarily unavailable.",
 ] as const
 
 /**

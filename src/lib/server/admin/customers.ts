@@ -462,67 +462,6 @@ export async function creditNextInvoice(
   return { id: ii.id }
 }
 
-// ---------- License Manager hooks (E) ----------
-// These are stubs that you can fill once LM admin endpoints are ready.
-
-export async function listLicensesForUser(
-  _userId: string,
-): Promise<LicenseSummary[]> {
-  // TODO: When LM exposes an admin read endpoint, fetch licenses here.
-  return []
-}
-
-export async function issueLicense(
-  _userId: string,
-  _productId: string,
-): Promise<never> {
-  // Example future call:
-  // await fetch(`${PRIVATE_LICENSE_MANAGER_URL}/admin/licenses/issue`, { method: "POST", headers: { "X-Internal-API-Key": PRIVATE_LICENSE_MANAGER_API_KEY } ... })
-  throw new Error("License Manager admin issue endpoint not implemented yet.")
-}
-
-export async function revokeLicense(
-  _userId: string,
-  _licenseKey: string,
-): Promise<never> {
-  throw new Error("License Manager admin revoke endpoint not implemented yet.")
-}
-
-export async function resyncLicenses(_userId: string): Promise<never> {
-  throw new Error("License Manager admin resync endpoint not implemented yet.")
-}
-
-// ---------- LM utility already present ----------
-
-/**
- * Reset the LM machine id for the user by email via internal LM admin endpoint.
- * Throws on failure. Returns void on success.
- */
-export async function resetMachineId(userId: string): Promise<void> {
-  const uid = assertUserId(userId)
-  const { data, error } = await supabaseAdmin.auth.admin.getUserById(uid)
-  const email = data?.user?.email
-  if (error || !email) throw new Error("Email not found for user.")
-
-  const url = `${requireEnv(
-    "PRIVATE_LICENSE_MANAGER_URL",
-  )}/admin/reset-machine-id`
-
-  const resp = await fetchWithTimeout(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Internal-API-Key": requireEnv("PRIVATE_LICENSE_MANAGER_API_KEY"),
-    },
-    body: JSON.stringify({ email }),
-    timeoutMs: 20000,
-  })
-
-  if (!resp.ok) {
-    throw new Error(`LM reset failed: ${resp.status} ${await resp.text()}`)
-  }
-}
-
 /**
  * Canonical-only path; normalize base and surface the exact URL on failure.
  */

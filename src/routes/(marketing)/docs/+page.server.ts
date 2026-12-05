@@ -17,17 +17,14 @@ export const load: PageServerLoad = async () => {
   // Pull READMEs from the public assets bucket
   const PUBLIC_BUCKET = privateEnv.PRIVATE_R2_PUBLIC_BUCKET_NAME!
 
-  // Fetch listings for our new prefixes
-  const hoverReadmes = await listFiles(
-    README_PREFIXES.hoverboard,
-    PUBLIC_ASSETS_BASE,
-    PUBLIC_BUCKET,
-  )
-  const timelineReadmes = await listFiles(
-    README_PREFIXES.timeline_c,
-    PUBLIC_ASSETS_BASE,
-    PUBLIC_BUCKET,
-  )
+  const [hoverReadmes, timelineReadmes] = await Promise.all([
+    PUBLIC_BUCKET
+      ? listFiles(README_PREFIXES.hoverboard, PUBLIC_ASSETS_BASE, PUBLIC_BUCKET)
+      : [],
+    PUBLIC_BUCKET
+      ? listFiles(README_PREFIXES.timeline_c, PUBLIC_ASSETS_BASE, PUBLIC_BUCKET)
+      : [],
+  ])
 
   const documents = staticDocs.map((doc) => {
     let readmeFile: R2File | undefined

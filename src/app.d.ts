@@ -44,13 +44,18 @@ declare global {
       safeGetSession: () => Promise<SafeSession>
       session: Session | null
       user: AppUser | null
+      /** Email confirmed by the authoritative Supabase getUser response. */
+      verifiedClaimEmail?: string
+      manualRecoveryAttempted?: boolean
+      /** Verified role for this request only; never derived from browser data. */
+      adminActor?: { id: string; email: string }
       requestId: string
       clientIp: string
       log: AppLogger
 
       /**
        * Optional Cloudflare Access metadata for the current request.
-       * Populated in hooks.server.ts when the app is running behind Cloudflare Access.
+       * Populated only after successful inbound Access assertion verification.
        */
       cfAccess?: {
         email: string | null

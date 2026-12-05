@@ -5,7 +5,7 @@
  * Keep this list in sync with the LM server.
  */
 export type EntitlementStatus =
-  "active" | "trial" | "developer" | "inactive" | "blocked"
+  "active" | "trial" | "developer" | "promotional" | "inactive" | "blocked"
 
 /**
  * Readonly tuple of all statuses, useful for runtime checks or UI iteration.
@@ -15,6 +15,7 @@ export const ENTITLEMENT_STATUSES = [
   "active",
   "trial",
   "developer",
+  "promotional",
   "inactive",
   "blocked",
 ] as const satisfies ReadonlyArray<EntitlementStatus>
@@ -22,7 +23,7 @@ export const ENTITLEMENT_STATUSES = [
 /** A convenience subset for "entitled enough to use things". */
 export type EntitledStatus = Extract<
   EntitlementStatus,
-  "active" | "trial" | "developer"
+  "active" | "trial" | "developer" | "promotional"
 >
 
 /**
@@ -33,6 +34,7 @@ export const ACTIVEISH_STATUSES = [
   "active",
   "trial",
   "developer",
+  "promotional",
 ] as const satisfies ReadonlyArray<EntitledStatus>
 
 /** Utility: nullable helper used in a few places below. */
@@ -56,6 +58,9 @@ export interface LMEntitlement {
   /** Current entitlement status as defined by the LM. */
   status: EntitlementStatus
 
+  /** Optional LM108 category; legacy LM107 responses omit it. */
+  license_category?: "developer" | "promotional" | null
+
   /** Identifier of the product this license belongs to (from LM), or null. */
   product_identifier: Nullable<string>
 
@@ -77,6 +82,16 @@ export interface LMEntitlement {
   /** The number of seats/activations covered, if provided. */
   quantity?: Nullable<number>
 
+  /** Optional read-only LM108 diagnostics; never determine access. */
+  active_activation_count?: Nullable<number>
+  seat_allowance?: Nullable<number>
+  available_seats?: Nullable<number>
+  numeric_tier_level?: Nullable<number>
+  association_status?: "claimed" | "unclaimed" | null
+  reconciliation_status?:
+    "subscription_observed" | "unknown" | "not_applicable" | null
+  last_successful_reconciliation_at?: Nullable<ISODateString>
+
   // --- OPTIONAL: cooldown telemetry from LM (if provided) ---
 
   /** When the last reset occurred (ISO8601), if tracked. */
@@ -87,6 +102,9 @@ export interface LMEntitlement {
    * Prefer this over the TTL if both are provided.
    */
   next_allowed_reset_at?: Nullable<ISODateString>
+
+  /** LM108 compatibility alias for the same authoritative timestamp. */
+  next_reset_at?: Nullable<ISODateString>
 
   /**
    * Fallback TTL (in seconds) until the next reset is allowed,
@@ -118,6 +136,7 @@ export function rankOfStatus(s: EntitlementStatus): number {
   const RANK: Record<EntitlementStatus, number> = {
     active: 3,
     developer: 2,
+    promotional: 2,
     trial: 1,
     inactive: 0,
     blocked: 0,
@@ -178,6 +197,8 @@ export function isLMEntitlement(v: unknown): v is LMEntitlement {
     "next_allowed_reset_at" in o &&
     !isNullableISODateString(o.next_allowed_reset_at)
   )
+    return false
+  if ("next_reset_at" in o && !isNullableISODateString(o.next_reset_at))
     return false
   if (
     "reset_cooldown_seconds" in o &&

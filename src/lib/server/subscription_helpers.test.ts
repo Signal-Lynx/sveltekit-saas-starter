@@ -4,13 +4,19 @@ import type { User } from "@supabase/supabase-js"
 
 // ---------- Stripe mock (no TDZ) ----------
 vi.mock("stripe", () => {
-  let instance: any
+  // Stable test-double instance. Production constructs Stripe lazily, but the
+  // tests must be able to configure its methods before the first API call.
+  const instance = {
+    customers: {
+      create: vi.fn(),
+      search: vi.fn(),
+      retrieve: vi.fn(),
+      list: vi.fn(),
+    },
+    subscriptions: { list: vi.fn() },
+  }
 
   const Stripe = vi.fn().mockImplementation(function () {
-    instance = {
-      customers: { create: vi.fn(), list: vi.fn() },
-      subscriptions: { list: vi.fn() },
-    }
     return instance
   })
 
@@ -32,7 +38,7 @@ vi.mock("#lib/server/supabaseAdmin.ts", () => {
   const q = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
-    single: vi.fn(),
+    maybeSingle: vi.fn(),
     upsert: vi.fn(),
   }
   const from = vi.fn().mockImplementation((_table: string) => q)
@@ -40,7 +46,7 @@ vi.mock("#lib/server/supabaseAdmin.ts", () => {
   return { supabaseAdmin }
 })
 
-// ---------- Product catalog mock (Template IDs) ----------
+// ---------- Product catalog mock ----------
 vi.mock("#lib/data/products.ts", () => ({
   allProducts: [
     { id: "hoverboard", stripe_product_id: "prod_hover_123" },
@@ -61,7 +67,7 @@ function QB() {
   return (supabaseAdmin as any).__q as {
     select: ReturnType<typeof vi.fn>
     eq: ReturnType<typeof vi.fn>
-    single: ReturnType<typeof vi.fn>
+    maybeSingle: ReturnType<typeof vi.fn>
     upsert: ReturnType<typeof vi.fn>
   }
 }
@@ -69,7 +75,7 @@ function resetQB() {
   const q = QB()
   q.select.mockReset().mockReturnThis()
   q.eq.mockReset().mockReturnThis()
-  q.single.mockReset()
+  q.maybeSingle.mockReset()
   q.upsert.mockReset()
 }
 
@@ -89,7 +95,7 @@ describe("Subscription Helpers", () => {
 
     it("returns existing customer ID if found in DB", async () => {
       // first .single(): stripe_customers lookup
-      QB().single.mockResolvedValueOnce({
+      QB().maybeSingle.mockResolvedValueOnce({
         data: { stripe_customer_id: "cus_existing_123" },
         error: null,
       })
@@ -103,21 +109,20 @@ describe("Subscription Helpers", () => {
       expect(QB().upsert).not.toHaveBeenCalled()
     })
 
-    it("creates a new Stripe customer and saves it if not found", async () => {
-      // 1) no existing mapping (simulate PGRST116 no-rows)
-      QB().single.mockResolvedValueOnce({
-        data: null,
-        error: { code: "PGRST116" },
-      })
-      // 2) profile lookup
-      QB().single.mockResolvedValueOnce({
-        data: { full_name: "Test User", website: "", company_name: "" },
-        error: null,
-      })
-
-      const stripe = await getStripe()
-      ;(stripe.customers.create as any).mockResolvedValue({ id: "cus_new_456" })
+    it("creates a new Stripe customer and confirms its canonical mapping", async () => {
+      QB()
+        .maybeSingle.mockResolvedValueOnce({ data: null, error: null }) // mapping
+        .mockResolvedValueOnce({
+          data: { full_name: "Test User" },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          data: { stripe_customer_id: "cus_new_456" },
+          error: null,
+        })
       QB().upsert.mockResolvedValue({ error: null })
+      const stripe = await getStripe()
+      stripe.customers.create.mockResolvedValue({ id: "cus_new_456" })
 
       const result = await getOrCreateCustomerId({ user: mockUser as User })
       expect(result.error).toBeUndefined()
@@ -126,10 +131,50 @@ describe("Subscription Helpers", () => {
         expect.objectContaining({
           email: "user@example.com",
           name: "Test User",
-          metadata: expect.objectContaining({ user_id: "user_123" }),
+          metadata: expect.objectContaining({
+            user_id: "user_123",
+          }),
         }),
+        {
+          idempotencyKey: expect.stringMatching(
+            /^website-customer:[a-f0-9-]+$/,
+          ),
+        },
       )
-      expect(QB().upsert).toHaveBeenCalled()
+      expect(QB().upsert).toHaveBeenCalledWith(
+        { user_id: "user_123", stripe_customer_id: "cus_new_456" },
+        { onConflict: "user_id", ignoreDuplicates: true },
+      )
+    })
+
+    it("creates a customer even when optional profile enrichment fails", async () => {
+      QB()
+        .maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+        .mockResolvedValueOnce({
+          data: null,
+          error: { message: "profile unavailable" },
+        })
+        .mockResolvedValueOnce({
+          data: { stripe_customer_id: "cus_new_456" },
+          error: null,
+        })
+      QB().upsert.mockResolvedValue({ error: null })
+      const stripe = await getStripe()
+      stripe.customers.create.mockResolvedValue({ id: "cus_new_456" })
+      const result = await getOrCreateCustomerId({ user: mockUser as User })
+      expect(result.customerId).toBe("cus_new_456")
+      expect(stripe.customers.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          email: "user@example.com",
+          name: "",
+          metadata: { user_id: "user_123", company_name: "", website: "" },
+        }),
+        expect.objectContaining({ idempotencyKey: expect.any(String) }),
+      )
+      expect(supabaseAdmin.from).toHaveBeenCalledTimes(4)
+      expect(supabaseAdmin.from).not.toHaveBeenCalledWith(
+        "stripe_customer_creation_intents",
+      )
     })
 
     it("returns an error if user is null", async () => {
@@ -139,21 +184,12 @@ describe("Subscription Helpers", () => {
     })
 
     it("surfaces an error if Stripe customer creation fails", async () => {
-      // 1) no existing mapping
-      QB().single.mockResolvedValueOnce({
-        data: null,
-        error: { code: "PGRST116" },
-      })
-      // 2) profile lookup
-      QB().single.mockResolvedValueOnce({
-        data: { full_name: "Test User", website: "", company_name: "" },
-        error: null,
-      })
-
+      QB()
+        .maybeSingle.mockResolvedValueOnce({ data: null, error: null })
+        .mockResolvedValueOnce({ data: null, error: null })
+        .mockResolvedValueOnce({ data: null, error: null })
       const stripe = await getStripe()
-      ;(stripe.customers.create as any).mockRejectedValue(
-        new Error("stripe boom"),
-      )
+      stripe.customers.create.mockRejectedValue(new Error("stripe boom"))
 
       const result = await getOrCreateCustomerId({ user: mockUser as User })
       expect(result.customerId).toBeUndefined()

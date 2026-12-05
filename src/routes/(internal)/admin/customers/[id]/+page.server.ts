@@ -11,19 +11,16 @@ import {
   resumeSubscription,
   refundLatestCharge,
   creditNextInvoice,
-  issueLicense,
-  revokeLicense,
-  resyncLicenses,
 } from "../../../../../lib/server/admin/customers"
 import { audit } from "#lib/server/admin/audit.ts"
-import { redirect } from "@sveltejs/kit"
+import { error, redirect } from "@sveltejs/kit"
 
 /**
  * Helpers
  */
 function requireActorId(locals: App.Locals): string {
-  const id = locals?.user?.id
-  if (!id) throw redirect(303, "/login")
+  const id = locals.adminActor?.id
+  if (!id) throw error(403, "Forbidden")
   return id
 }
 
@@ -194,63 +191,7 @@ export const actions: Actions = {
     }
   },
 
-  // (E) License admin hooks
-  license_issue: async ({ locals, params, request }) => {
-    const actorId = requireActorId(locals as App.Locals)
-    const userId = ensureUserId(params.id)
-
-    const form = await request.formData()
-    let productId: string
-    try {
-      productId = getFormString(form, "product_id", true)
-    } catch {
-      goCustomer(userId, "error=missing_product_id")
-    }
-
-    try {
-      await issueLicense(userId, productId!)
-      await audit(actorId, "license_issue", userId, { productId })
-      goCustomer(userId, "ok=license_issue")
-    } catch (e) {
-      goCustomer(userId, `error=${encodeURIComponent((e as Error).message)}`)
-    }
-  },
-
-  license_revoke: async ({ locals, params, request }) => {
-    const actorId = requireActorId(locals as App.Locals)
-    const userId = ensureUserId(params.id)
-
-    const form = await request.formData()
-    let licenseKey: string
-    try {
-      licenseKey = getFormString(form, "license_key", true)
-    } catch {
-      goCustomer(userId, "error=missing_license_key")
-    }
-
-    try {
-      await revokeLicense(userId, licenseKey!)
-      await audit(actorId, "license_revoke", userId, { licenseKey })
-      goCustomer(userId, "ok=license_revoke")
-    } catch (e) {
-      goCustomer(userId, `error=${encodeURIComponent((e as Error).message)}`)
-    }
-  },
-
-  license_resync: async ({ locals, params }) => {
-    const actorId = requireActorId(locals as App.Locals)
-    const userId = ensureUserId(params.id)
-
-    try {
-      await resyncLicenses(userId)
-      await audit(actorId, "license_resync", userId, {})
-      goCustomer(userId, "ok=license_resync")
-    } catch (e) {
-      goCustomer(userId, `error=${encodeURIComponent((e as Error).message)}`)
-    }
-  },
-
-  // (F) Device reset
+  // (E) Device reset
   reset_machine_id: async ({ locals, params }) => {
     const actorId = requireActorId(locals as App.Locals)
     const userId = ensureUserId(params.id)

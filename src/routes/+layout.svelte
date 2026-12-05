@@ -27,57 +27,50 @@
 
   // ---- Browser error listeners (client-only) ----
   onMount(() => {
-    // Universal error reporter for the browser
-    const reportClientError = (error: any) => {
-      const message = (error?.message ?? String(error)) as string
-
-      // Ignore noisy/low-signal errors (extensions, common DOM blockers, etc.)
-      if (
-        message.includes("ResizeObserver") ||
-        message.includes("Extension context invalidated") ||
-        message.includes("not readable")
-      ) {
-        return
-      }
-
-      // Prefer sendBeacon to avoid blocking navigations/unloads
+    // Keep browser reporting best-effort and within the server's intake limit.
+    const reportClientError = (error: unknown) => {
       try {
-        const payload = JSON.stringify({
-          message,
-          stack: error?.stack,
+        const candidate = error as { message?: unknown; stack?: unknown } | null
+        const message =
+          typeof candidate?.message === "string"
+            ? candidate.message
+            : typeof error === "string"
+              ? error
+              : "Client-side error"
+        if (
+          message.includes("ResizeObserver") ||
+          message.includes("Extension context invalidated") ||
+          message.includes("not readable")
+        )
+          return
+        const boundedMessage = message.slice(0, 2048) || "Client-side error"
+        let payload = JSON.stringify({
+          message: boundedMessage,
+          stack:
+            typeof candidate?.stack === "string"
+              ? candidate.stack.slice(0, 16384)
+              : undefined,
         })
-
-        if ("sendBeacon" in navigator) {
-          navigator.sendBeacon("/api/report-error", payload)
-        } else {
-          // Fallback: fire-and-forget fetch
-          fetch("/api/report-error", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: payload,
-            keepalive: true,
-          }).catch(() => {})
+        if (new TextEncoder().encode(payload).byteLength > 60 * 1024) {
+          payload = JSON.stringify({ message: boundedMessage })
         }
-      } catch {
-        // Handle circular structures or serialization failures
         try {
-          const fallbackPayload = JSON.stringify({
-            message,
-            stack: "Could not serialize stack trace.",
-          })
-          if ("sendBeacon" in navigator) {
-            navigator.sendBeacon("/api/report-error", fallbackPayload)
-          } else {
-            fetch("/api/report-error", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: fallbackPayload,
-              keepalive: true,
-            }).catch(() => {})
-          }
+          if (
+            typeof navigator.sendBeacon === "function" &&
+            navigator.sendBeacon("/api/report-error", payload)
+          )
+            return
         } catch {
-          // last-resort: swallow
+          // A rejected beacon must not prevent the ordinary fetch fallback.
         }
+        fetch("/api/report-error", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: payload,
+          keepalive: true,
+        }).catch(() => {})
+      } catch {
+        // Diagnostics must never break the customer's current operation.
       }
     }
 
@@ -86,10 +79,14 @@
       payload: unknown,
       evt?: ErrorEvent | PromiseRejectionEvent,
     ): boolean {
-      const asAny = payload as any
+      const candidate = payload as { message?: unknown; stack?: unknown } | null
       const msg =
-        typeof payload === "string" ? payload : (asAny?.message as string) || ""
-      const stack = (asAny?.stack as string) || ""
+        typeof payload === "string"
+          ? payload
+          : typeof candidate?.message === "string"
+            ? candidate.message
+            : ""
+      const stack = typeof candidate?.stack === "string" ? candidate.stack : ""
       const filename =
         (evt && "filename" in evt ? (evt as ErrorEvent).filename : "") || ""
 

@@ -1,10 +1,18 @@
 // src/lib/server/subscription.ts
 import { allProducts, type Product } from "#lib/data/products.ts"
+import { mapIdentifierToProduct } from "#lib/server/product_matcher.ts"
+import { parseEntitlementArray } from "#lib/server/entitlement-policy.ts"
 import * as env from "$app/env/private"
-import { type LMEntitlement, type EntitlementStatus } from "#lib/types.ts"
+import {
+  ACTIVEISH_STATUSES,
+  rankOfStatus,
+  type LMEntitlement,
+  type EntitlementStatus,
+} from "#lib/types.ts"
 import * as https from "node:https"
 import { URL } from "node:url"
 import { appendCfAccessHeaders } from "#lib/server/license-api.ts"
+import { createReadCoalescer } from "#lib/server/lm-recovery.ts"
 
 /** Minimal user shape used across the app (same as event.locals.user). */
 type MinimalUser = { id: string; email?: string | null }
@@ -13,19 +21,7 @@ type MinimalUser = { id: string; email?: string | null }
    Access semantics & status ranks (stable)
 ----------------------------------------------*/
 
-const ACTIVEISH: ReadonlySet<EntitlementStatus> = new Set([
-  "active",
-  "trial",
-  "developer",
-])
-
-const statusRank: Record<EntitlementStatus, number> = {
-  active: 3,
-  developer: 2,
-  trial: 1,
-  inactive: 0,
-  blocked: 0,
-} as const
+const ACTIVEISH: ReadonlySet<EntitlementStatus> = new Set(ACTIVEISH_STATUSES)
 
 /* ---------------------------------------------
    Small in-memory protections (per-process)
@@ -38,28 +34,7 @@ type LmEntCacheEntry = {
 
 // Per-process caches (safe for Node single-process or multiple workers independently)
 const _lmEntCache: Map<string, LmEntCacheEntry> = new Map() // key: user.id
-const _lmKeyBucket: Map<string, number[]> = new Map() // key: apiKey
-
-/**
- * Simple sliding-window rate limiter for a given key.
- */
-function _isAllowed(
-  bucket: Map<string, number[]>,
-  key: string,
-  limit: number,
-  windowMs: number,
-) {
-  const now = Date.now()
-  const arr = bucket.get(key)?.filter((ts) => now - ts < windowMs) ?? []
-  if (arr.length >= limit) {
-    bucket.set(key, arr)
-    return false
-  }
-  arr.push(now)
-  bucket.set(key, arr)
-  return true
-}
-
+const readEntitlementsOnce = createReadCoalescer<LMEntitlement[]>()
 function _getCachedEntitlements(
   userId: string,
   ttlMs = 10_000,
@@ -77,48 +52,10 @@ function _setCachedEntitlements(userId: string, ents: LMEntitlement[]) {
    Identifier normalization + fast lookup index
 ----------------------------------------------*/
 
-const normalize = (s?: string | null) => (s ?? "").trim().toLowerCase()
-
-type ProductWithStripe = Product & {
-  stripe_product_id?: string | null
-  stripe_price_id?: string | null
-}
-
 type ProductBillingMeta = Product & {
   stripe_mode?: "subscription" | "payment"
   hidden?: boolean
   price?: string | number
-}
-
-// Build stable maps once per module load
-const byStripeProduct = new Map<string, Product>()
-const byStripePrice = new Map<string, Product>()
-const byInternalId = new Map<string, Product>()
-
-for (const p of allProducts) {
-  const ps = p as ProductWithStripe
-  if (ps.stripe_product_id) {
-    const key = normalize(ps.stripe_product_id)
-    if (key && !byStripeProduct.has(key)) byStripeProduct.set(key, p)
-  }
-  if (ps.stripe_price_id) {
-    const key = normalize(ps.stripe_price_id)
-    if (key && !byStripePrice.has(key)) byStripePrice.set(key, p)
-  }
-  const internal = normalize(p.id)
-  if (internal && !byInternalId.has(internal)) byInternalId.set(internal, p)
-}
-
-function mapIdentifierToProduct(
-  identifier?: string | null,
-): Product | undefined {
-  const needle = normalize(identifier)
-  if (!needle) return undefined
-  return (
-    byStripeProduct.get(needle) ||
-    byStripePrice.get(needle) ||
-    byInternalId.get(needle)
-  )
 }
 
 /* ---------------------------------------------
@@ -291,7 +228,7 @@ async function lmFastJson(
       try {
         const r1 = await httpsGetViaIp(urlStr, headers, ip, firstTimeoutMs)
         if (r1.status >= 200 && r1.status < 300) {
-          return r1.body ? (JSON.parse(r1.body) as LMEntitlement[]) : []
+          return parseEntitlementArray(r1.body) as LMEntitlement[]
         }
       } catch {
         // try next IP
@@ -309,11 +246,12 @@ async function lmFastJson(
     const res = await fetch(urlStr, {
       headers,
       signal: ctrl.signal,
+      redirect: "error",
       cache: "no-store",
     })
     const txt = await res.text()
-    if (res.ok) return txt ? (JSON.parse(txt) as LMEntitlement[]) : []
-    throw new Error("LM HTTP " + res.status + ": " + txt)
+    if (res.ok) return parseEntitlementArray(txt) as LMEntitlement[]
+    throw new Error("LM HTTP " + res.status)
   } finally {
     clearTimeout(t)
   }
@@ -330,11 +268,12 @@ async function fetchJsonWithTimeout(
     const res = await fetch(urlStr, {
       headers,
       signal: ctrl.signal,
+      redirect: "error",
       cache: "no-store",
     })
     const txt = await res.text()
-    if (!res.ok) throw new Error(`LM HTTP ${res.status}: ${txt}`)
-    return txt ? (JSON.parse(txt) as LMEntitlement[]) : []
+    if (!res.ok) throw new Error(`LM HTTP ${res.status}`)
+    return parseEntitlementArray(txt) as LMEntitlement[]
   } finally {
     clearTimeout(t)
   }
@@ -465,6 +404,7 @@ export async function lmFetch(
       // TS: Some DOM typings lack Uint8Array in BodyInit; runtime is fine in Node/undici.
       body: body as any,
       signal: ctrl.signal,
+      redirect: "error",
       cache: "no-store",
     })
     const txt = await res.text()
@@ -508,51 +448,37 @@ export async function getUserSubscriptionState(
   if (cached) {
     entitlements = cached
   } else {
-    // Light key-based throttling to protect LM on bursts
-    if (!_isAllowed(_lmKeyBucket, `k:${apiKey}`, 30, 10_000)) {
-      lmError = "License server is busy. Please retry shortly."
-    }
-
-    if (!lmError) {
-      try {
-        const lmBase = baseUrl.replace(/\/+$/, "")
-        const url = `${lmBase}/api/v1/internal/user-entitlements/${user.id}`
-        const headers: Record<string, string> = {
-          Accept: "application/json",
-          "X-Internal-API-Key": String(apiKey),
-          "ngrok-skip-browser-warning": "true",
-        }
-        if (ctx?.clientIp) headers["X-Forwarded-For"] = ctx.clientIp
-        if (ctx?.requestId) headers["X-Request-ID"] = ctx.requestId
-        appendCfAccessHeaders(headers)
-
-        const host = new URL(url).hostname
-        if (shouldUseFastPath(host)) {
-          // ⚠️ fast-path preserved as-is
-          entitlements = await lmFastJson(
-            url,
-            headers,
-            LM_FIRST_TIMEOUT_MS,
-            LM_RETRY_TIMEOUT_MS,
-          )
-        } else {
-          // Plain fetch only (production default unless ngrok-like host)
-          entitlements = await fetchJsonWithTimeout(
-            url,
-            headers,
-            LM_FIRST_TIMEOUT_MS + LM_RETRY_TIMEOUT_MS,
-          )
-        }
-
-        _setCachedEntitlements(user.id, entitlements)
-      } catch (e) {
-        console.error(
-          `Failed to connect to License Manager for user ${user.id}`,
-          e,
-        )
-        lmError =
-          "The license server is currently unreachable. Please try again later."
+    try {
+      const lmBase = baseUrl.replace(/\/+$/, "")
+      const url = `${lmBase}/api/v1/internal/user-entitlements/${user.id}`
+      const headers: Record<string, string> = {
+        Accept: "application/json",
+        "X-Internal-API-Key": String(apiKey),
+        "ngrok-skip-browser-warning": "true",
       }
+      if (ctx?.clientIp) headers["X-Forwarded-For"] = ctx.clientIp
+      if (ctx?.requestId) headers["X-Request-ID"] = ctx.requestId
+      appendCfAccessHeaders(headers)
+
+      const host = new URL(url).hostname
+      entitlements = await readEntitlementsOnce(user.id, () =>
+        shouldUseFastPath(host)
+          ? lmFastJson(url, headers, LM_FIRST_TIMEOUT_MS, LM_RETRY_TIMEOUT_MS)
+          : fetchJsonWithTimeout(
+              url,
+              headers,
+              LM_FIRST_TIMEOUT_MS + LM_RETRY_TIMEOUT_MS,
+            ),
+      )
+
+      _setCachedEntitlements(user.id, entitlements)
+    } catch (e) {
+      console.error(
+        `Failed to connect to License Manager for user ${user.id}`,
+        e,
+      )
+      lmError =
+        "The license server is currently unreachable. Please try again later."
     }
   }
 
@@ -561,9 +487,12 @@ export async function getUserSubscriptionState(
   for (const e of entitlements) {
     const st = e.status as EntitlementStatus
     if (!ACTIVEISH.has(st)) continue
-    const p =
-      mapIdentifierToProduct(e.product_identifier) ||
-      mapIdentifierToProduct(e.tier_identifier)
+    const p = mapIdentifierToProduct(
+      e.product_identifier,
+      e.tier_identifier,
+      e.product_display_name,
+      e.tier_display_name,
+    )
     if (p) ownedProductIdsSet.add(p.id)
   }
   const ownedProductIds = Array.from(ownedProductIdsSet)
@@ -576,17 +505,20 @@ export async function getUserSubscriptionState(
   for (const e of entitlements) {
     const st = e.status as EntitlementStatus
     if (!ACTIVEISH.has(st)) continue
-    const p =
-      mapIdentifierToProduct(e.product_identifier) ||
-      mapIdentifierToProduct(e.tier_identifier)
+    const p = mapIdentifierToProduct(
+      e.product_identifier,
+      e.tier_identifier,
+      e.product_display_name,
+      e.tier_display_name,
+    )
     if (!p) continue
 
     if (!best) {
       best = { product: p, status: st }
       continue
     }
-    const currRank = statusRank[st] ?? 0
-    const prevRank = statusRank[best.status] ?? 0
+    const currRank = rankOfStatus(st) ?? 0
+    const prevRank = rankOfStatus(best.status) ?? 0
     if (currRank > prevRank) {
       best = { product: p, status: st }
     } else if (currRank === prevRank) {
@@ -637,14 +569,17 @@ export function entitlementsToActiveProducts(
   for (const e of entitlements) {
     const st = e.status as EntitlementStatus
     if (!ACTIVEISH.has(st)) continue
-    const p =
-      mapIdentifierToProduct(e.product_identifier) ||
-      mapIdentifierToProduct(e.tier_identifier)
+    const p = mapIdentifierToProduct(
+      e.product_identifier,
+      e.tier_identifier,
+      e.product_display_name,
+      e.tier_display_name,
+    )
     if (!p) continue
 
     const existing = bestByProduct.get(p.id)
-    const currRank = statusRank[st] ?? 0
-    const prevRank = existing ? (statusRank[existing.status] ?? 0) : -1
+    const currRank = rankOfStatus(st) ?? 0
+    const prevRank = existing ? (rankOfStatus(existing.status) ?? 0) : -1
     if (!existing || currRank > prevRank) {
       bestByProduct.set(p.id, { id: p.id, name: p.name, status: st })
     }
@@ -655,7 +590,7 @@ export function entitlementsToActiveProducts(
   )
 }
 
-export type BillingKind = "subscription" | "one-time" | "included"
+export type BillingKind = "subscription" | "one-time" | "included" | "perpetual"
 
 export type ActiveProductRowWithDates = {
   id: string
@@ -679,14 +614,17 @@ export function entitlementsToActiveProductsWithDates(
   for (const e of entitlements) {
     const st = e.status as EntitlementStatus
     if (!ACTIVEISH.has(st)) continue
-    const p =
-      mapIdentifierToProduct(e.product_identifier) ||
-      mapIdentifierToProduct(e.tier_identifier)
+    const p = mapIdentifierToProduct(
+      e.product_identifier,
+      e.tier_identifier,
+      e.product_display_name,
+      e.tier_display_name,
+    )
     if (!p) continue
 
     const existing = bestByProduct.get(p.id)
-    const currRank = statusRank[st] ?? 0
-    const prevRank = existing ? (statusRank[existing.status] ?? 0) : -1
+    const currRank = rankOfStatus(st) ?? 0
+    const prevRank = existing ? (rankOfStatus(existing.status) ?? 0) : -1
 
     const pm = p as ProductBillingMeta
     const mode = pm.stripe_mode
@@ -696,19 +634,21 @@ export function entitlementsToActiveProductsWithDates(
       typeof priceVal === "number" ? String(priceVal) : (priceVal ?? "")
     const isFree = /^\s*(?:\$?\s*0(?:\.0{1,2})?|free)\s*$/i.test(priceTxt)
     const kind: BillingKind =
-      mode === "subscription"
-        ? "subscription"
-        : isHidden || isFree
-          ? "included"
-          : "one-time"
+      st === "developer" || st === "promotional"
+        ? "perpetual"
+        : mode === "subscription"
+          ? "subscription"
+          : isHidden || isFree
+            ? "included"
+            : "one-time"
 
     if (!existing || currRank > prevRank) {
       bestByProduct.set(p.id, {
         id: p.id,
         name: p.name,
         status: st,
-        renews_at: e.renews_at ?? null,
-        trial_ends_at: e.trial_ends_at ?? null,
+        renews_at: kind === "perpetual" ? null : (e.renews_at ?? null),
+        trial_ends_at: kind === "perpetual" ? null : (e.trial_ends_at ?? null),
         kind,
       })
     }

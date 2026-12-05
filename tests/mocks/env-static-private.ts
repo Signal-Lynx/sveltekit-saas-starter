@@ -3,8 +3,6 @@
 // Values come from real process.env in CI/local.
 
 export const PRIVATE_STRIPE_API_KEY = process.env.PRIVATE_STRIPE_API_KEY ?? ""
-export const PRIVATE_STRIPE_WEBHOOK_SECRET =
-  process.env.PRIVATE_STRIPE_WEBHOOK_SECRET ?? ""
 export const PRIVATE_SUPABASE_SERVICE_ROLE =
   process.env.PRIVATE_SUPABASE_SERVICE_ROLE ?? ""
 export const PRIVATE_SITE_ACCESS_PASSWORD =
@@ -27,3 +25,6 @@ export const PRIVATE_AWS_ACCESS_KEY_ID =
   process.env.PRIVATE_AWS_ACCESS_KEY_ID ?? ""
 export const PRIVATE_AWS_SECRET_ACCESS_KEY =
   process.env.PRIVATE_AWS_SECRET_ACCESS_KEY ?? ""
+
+export const PRIVATE_LM108_RECONCILE_SANDBOX_URL =
+  process.env.PRIVATE_LM108_RECONCILE_SANDBOX_URL

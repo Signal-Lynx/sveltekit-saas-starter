@@ -5,7 +5,10 @@ import Stripe from "stripe"
 import { STRIPE_API_VERSION } from "#lib/server/stripe-version.ts"
 import { getOrCreateCustomerId } from "#lib/server/subscription_helpers.ts"
 import type { PageServerLoad } from "./$types"
-import { reportWebsiteError } from "#lib/server/errorApi.ts"
+import {
+  reportWebsiteError,
+  safeWebsiteDiagnostic,
+} from "#lib/server/errorApi.ts"
 
 let _stripe: Stripe | null = null
 
@@ -92,7 +95,7 @@ export const load: PageServerLoad = async ({ url, locals: { user } }) => {
     }
 
     // Anything else IS a real error. Log & report it.
-    console.error("[billing/manage] portal error", e, {
+    console.error("[billing/manage] portal error", safeWebsiteDiagnostic(e), {
       customerId: maskId((e as any)?.customerId),
     })
 

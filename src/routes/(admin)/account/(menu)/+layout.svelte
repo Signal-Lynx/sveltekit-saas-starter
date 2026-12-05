@@ -1,21 +1,18 @@
 <!-- src/routes/(admin)/account/(menu)/+layout.svelte -->
 <script lang="ts">
   import { dev } from "$app/env"
-  import { setContext, onMount } from "svelte"
-  import { goto, invalidate } from "$app/navigation"
+  import { setContext } from "svelte"
   import { writable, type Writable } from "svelte/store"
   import { WebsiteName, WebsiteBaseUrl } from "../../../../config"
   import type { Snippet } from "svelte"
-  import { page } from "$app/state"
 
   // Use canonical base URL in prod, but keep "/" in dev/preview/local
   const HOME_HREF = dev ? "/" : WebsiteBaseUrl
 
   interface Props {
     children?: Snippet
-    data: { subscriptionState?: { lmError?: string | null } }
   }
-  const { children, data }: Props = $props()
+  const { children }: Props = $props()
 
   const adminSectionStore = writable<string>("")
   setContext<Writable<string>>("adminSection", adminSectionStore)
@@ -37,106 +34,7 @@
     if (adminDrawer) adminDrawer.checked = false
   }
 
-  // --- Background entitlement refresh while user is on account pages ---
-  // Strategy:
-  //  - Always bump a cache-buster and invalidate the server load.
-  //  - For the first few kicks (and first focus/visible), also send ?forceClaim=1.
-  //    The server will ignore the claim gate cookie when this param is present.
-  let firstFocusForced = false
-  let firstVisibleForced = false
-  let polls = 0
-  const FORCE_POLLS = 3 // first ~36s at 12s cadence will force claim
-  const MAX_POLLS = 10 // total short poll attempts (~2 min)
-  const POLL_MS = 12_000
-
-  /**
-   * Bump a cache-buster in the URL (replaceState; no visible navigation),
-   * then invalidate the server load that declared depends("lm:entitlements").
-   * This forces a fresh LM fetch via forceReload (?bust=...) on the server.
-   * When opts.forceClaim is true, we also add ?forceClaim=1 to bypass the gate.
-   */
-  async function refreshEntitlements(opts?: { forceClaim?: boolean }) {
-    const href = new URL(window.location.href)
-    href.searchParams.set("bust", Date.now().toString(36))
-    if (opts?.forceClaim) href.searchParams.set("forceClaim", "1")
-    else href.searchParams.delete("forceClaim")
-
-    // replace the URL silently, keep focus, avoid scroll jank
-    await goto(href.toString(), {
-      replace: true,
-      reset: false,
-    })
-    await invalidate("lm:entitlements")
-  }
-
-  onMount(() => {
-    // --- Polling Guard ---
-    // If the server already told us there's an error, don't start polling.
-    const hasInitialError =
-      !!data?.subscriptionState?.lmError ||
-      !!page.data.subscriptionState?.lmError
-    if (hasInitialError) {
-      return // Abort onMount early
-    }
-
-    let destroyed = false
-    let lastKick = 0
-
-    const KICK = async (opts?: { forceClaim?: boolean }) => {
-      // de-dupe: avoid hammering if something else just triggered
-      const now = Date.now()
-      if (now - lastKick < 1500) return
-      lastKick = now
-      try {
-        await refreshEntitlements(opts)
-      } catch {
-        /* ignore */
-      }
-    }
-
-    // 1) Immediate first check shortly after mount — FORCE claim
-    const t0 = window.setTimeout(() => {
-      void KICK({ forceClaim: true })
-    }, 600)
-
-    // 2) Refresh when tab becomes visible — force only the first time
-    const onVisible = () => {
-      if (!document.hidden) {
-        const force = !firstVisibleForced
-        firstVisibleForced = true
-        void KICK({ forceClaim: force })
-      }
-    }
-
-    // 3) Refresh when window regains focus — force only the first time
-    const onFocus = () => {
-      const force = !firstFocusForced
-      firstFocusForced = true
-      void KICK({ forceClaim: force })
-    }
-
-    document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener("focus", onFocus)
-
-    // 4) Gentle short polling — force the first few polls
-    const timer = window.setInterval(() => {
-      if (destroyed || polls >= MAX_POLLS) {
-        window.clearInterval(timer)
-        return
-      }
-      const force = polls < FORCE_POLLS
-      polls++
-      void KICK({ forceClaim: force })
-    }, POLL_MS)
-
-    return () => {
-      destroyed = true
-      window.clearTimeout(t0)
-      window.clearInterval(timer)
-      document.removeEventListener("visibilitychange", onVisible)
-      window.removeEventListener("focus", onFocus)
-    }
-  })
+  // Entitlement reads occur on page load or explicit customer refresh.
 </script>
 
 <div class="drawer lg:drawer-open">

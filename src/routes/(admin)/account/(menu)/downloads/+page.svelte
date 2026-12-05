@@ -5,6 +5,7 @@
   import { page } from "$app/state"
   import { enhance } from "$app/forms"
   import type { LMEntitlement } from "#lib/types.ts"
+  import LicenseDiagnostics from "#lib/components/LicenseDiagnostics.svelte"
   import type { R2File } from "#lib/server/r2.ts"
 
   // ---- Context / section marker
@@ -14,7 +15,9 @@
   // ---- Props (Svelte 5 runes)
   const {
     data,
+    form,
   }: {
+    form?: { recovery?: string[] } | null
     data: {
       entitlements: {
         hoverboard: boolean
@@ -205,13 +208,26 @@
       {#if refreshing}
         <span class="loading loading-spinner loading-xs mr-2"></span>Syncing...
       {:else}
-        Sync Licenses
+        Refresh My Licenses
       {/if}
     </button>
   </form>
 </div>
 
-{#if page.url.searchParams.has("refreshed")}
+{#if form?.recovery}
+  <div role="status" class="alert alert-info mb-4">
+    <div>
+      {#each form.recovery as message}
+        <p>{message}</p>
+      {/each}
+    </div>
+  </div>
+{:else if page.url.searchParams.has("claim_failed")}
+  <div role="alert" class="alert alert-warning mt-4">
+    License sync could not complete. Confirm your account email and try again
+    shortly.
+  </div>
+{:else if page.url.searchParams.has("refreshed") && !subscriptionState?.lmError}
   <div role="alert" class="alert alert-success mt-4">
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -225,7 +241,10 @@
         d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
       /></svg
     >
-    <span>Sync complete. Your keys are up to date.</span>
+    <span
+      >License information refreshed. Recent purchases may still be processing
+      in the license service.</span
+    >
   </div>
 {/if}
 
@@ -327,6 +346,7 @@
                   </div>
                 </div>
 
+                <LicenseDiagnostics {license} />
                 <div
                   class="pl-1 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/80"
                 >
@@ -336,7 +356,8 @@
                       class="badge font-bold"
                       class:badge-success={license?.status === "active" ||
                         license?.status === "trial"}
-                      class:badge-info={license?.status === "developer"}
+                      class:badge-info={license?.status === "developer" ||
+                        license?.status === "promotional"}
                       class:badge-warning={license?.status === "blocked" ||
                         license?.status === "inactive"}
                     >
@@ -429,6 +450,7 @@
                   </div>
                 </div>
 
+                <LicenseDiagnostics {license} />
                 <div
                   class="pl-1 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/80"
                 >
@@ -438,7 +460,8 @@
                       class="badge font-bold"
                       class:badge-success={license?.status === "active" ||
                         license?.status === "trial"}
-                      class:badge-info={license?.status === "developer"}
+                      class:badge-info={license?.status === "developer" ||
+                        license?.status === "promotional"}
                       class:badge-warning={license?.status === "blocked" ||
                         license?.status === "inactive"}
                     >

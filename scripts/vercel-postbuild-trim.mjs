@@ -175,110 +175,8 @@ function pruneFunctionDir(funcDir) {
 // Tailwind CSS contains escapes like \32 (for leading-digit class names) and \:
 // In JS template literals, sequences like \32 (octal) or \: (invalid escape) can throw SyntaxError.
 //
-// Fix: rewrite the template literal to a safe JS expression using JSON.stringify() for literal
-// chunks, preserving any ${...} interpolations by converting them to concatenation.
-// This avoids invalid template-literal escape parsing entirely.
-
-function _splitTemplateBodyPreserveInterpolations(body) {
-  // Splits template literal body into [{t:"text",v:string},{t:"expr",v:string},...]
-  // Only recognizes ${...} and preserves expression text verbatim.
-  const parts = []
-  let buf = ""
-
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i]
-
-    // Treat "\${" as literal "${" (escaped), not an interpolation start.
-    if (ch === "$" && body[i + 1] === "{" && body[i - 1] !== "\\") {
-      // flush text
-      parts.push({ t: "text", v: buf })
-      buf = ""
-      i += 2 // skip "${"
-
-      const exprStart = i
-      let depth = 1
-
-      for (; i < body.length; i++) {
-        const c = body[i]
-        if (c === "{") depth++
-        else if (c === "}") {
-          depth--
-          if (depth === 0) break
-        }
-      }
-
-      if (depth !== 0) return null // unterminated ${...}
-
-      const expr = body.slice(exprStart, i).trim()
-      parts.push({ t: "expr", v: expr })
-      // loop will i++ and continue
-      continue
-    }
-
-    buf += ch
-  }
-
-  parts.push({ t: "text", v: buf })
-  return parts
-}
-
-// Valid single-char JS escape sequences (after the backslash).
-// Any backslash NOT followed by one of these is an illegal escape in strict ESM.
-const VALID_JS_ESCAPES = new Set([
-  "\\",
-  '"',
-  "'",
-  "`",
-  "n",
-  "r",
-  "t",
-  "b",
-  "f",
-  "v",
-  "0",
-  "u",
-  "x",
-  "$",
-  "\n",
-  "\r",
-])
-
-function _fixIllegalEscapes(str) {
-  // Double any backslash that is not part of a recognized JS escape sequence.
-  // This makes the string safe to use as a JS string literal value.
-  let out = ""
-  for (let i = 0; i < str.length; i++) {
-    const ch = str[i]
-    if (ch === "\\") {
-      const next = str[i + 1]
-      if (next === undefined || !VALID_JS_ESCAPES.has(next)) {
-        // Illegal escape: double the backslash so \32 becomes \\32 in source
-        out += "\\\\"
-      } else {
-        out += ch
-      }
-    } else {
-      out += ch
-    }
-  }
-  return out
-}
-
-function _extractDoubleQuotedString(s, startQuoteIdx) {
-  // Walk forward from the character AFTER the opening quote.
-  // Return index of the closing quote, or -1 if unterminated.
-  let i = startQuoteIdx + 1
-  while (i < s.length) {
-    const ch = s[i]
-    if (ch === "\\") {
-      i += 2 // skip escaped char (even if the escape itself is illegal — we just skip)
-      continue
-    }
-    if (ch === '"') return i
-    i++
-  }
-  return -1
-}
+// Recover the stylesheet from its emitted CSS asset and serialize it as JSON.
+// Preserve interpolation-bearing modules; the subsequent syntax scan checks them.
 
 function firstExisting(paths) {
   for (const p of paths) {
@@ -434,9 +332,8 @@ function patchStylesheetModulesInsideFunc(funcDir) {
 
   for (const f of targets) {
     const s = readText(f)
-    const snip = s ? JSON.stringify(s.slice(0, 120)) : "null"
     console.log(
-      `[postbuild-trim] css-js-inspect file=${path.basename(f)} len=${s ? s.length : 0} head=${snip}`,
+      `[postbuild-trim] css-js-inspect file=${path.basename(f)} len=${s ? s.length : 0}`,
     )
     const res = patchCssJsModuleFile(f)
     console.log(
@@ -478,10 +375,12 @@ function syntaxScanBuiltServerModules(funcDir) {
   )
 
   for (const f of jsModules) {
-    // Node ESM parsing check. "--check" validates syntax without executing.
-    const r = spawnSync(process.execPath, ["--check", f], {
+    // Generated SvelteKit server modules are ESM. Explicit parsing avoids
+    // relying on package.json placement in the traced bundle or type detection.
+    const r = spawnSync(process.execPath, ["--input-type=module", "--check"], {
+      input: fs.readFileSync(f),
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
     })
 
     if (r.status !== 0) {
@@ -531,15 +430,16 @@ function main() {
     const removedCount = pruneFunctionDir(dir)
     totalRemoved += removedCount
 
-    const after = dirSize(dir)
-    console.log(
-      `[postbuild-trim] ${path.basename(dir)} AFTER trim: ${bytesToMb(after)}`,
-    )
-
     // Tailwind/SvelteKit stylesheet escape patch (INSIDE THE FUNC BUNDLE)
     const { patched, inspected } = patchStylesheetModulesInsideFunc(dir)
     console.log(
       `[postbuild-trim] stylesheet-patch: inspected=${inspected} patched=${patched}`,
+    )
+
+    // Measure the actual final bundle, including rewritten stylesheets.
+    const after = dirSize(dir)
+    console.log(
+      `[postbuild-trim] ${path.basename(dir)} AFTER trim and repair: ${bytesToMb(after)}`,
     )
 
     // Safety check: Fail build if still oversized

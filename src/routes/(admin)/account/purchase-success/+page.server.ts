@@ -1,30 +1,64 @@
 import type { PageServerLoad } from "./$types"
 import { dev } from "$app/env"
+import * as env from "$app/env/private"
+import { redirect } from "@sveltejs/kit"
+import Stripe from "stripe"
+import { STRIPE_API_VERSION } from "#lib/server/stripe-version.ts"
+import { supabaseAdmin } from "#lib/server/supabaseAdmin.ts"
+import { CLAIM_COOKIE } from "#lib/server/customer-claim.ts"
+import { checkCheckoutReturn } from "#lib/server/checkout-return.ts"
 
-const COOKIE_NAME = "lm_claim_check" as const
-
-export const load: PageServerLoad = async ({ cookies, setHeaders }) => {
-  // Prevent caching of this success page so the cookie state isn't stale.
-  setHeaders({ "Cache-Control": "no-store" })
-
-  // After a successful purchase, clear the claim-check cookie.
-  // This ensures that on the next navigation to an /account page,
-  // the system will perform a fresh check with the License Manager
-  // to claim any newly purchased licenses.
-  const hadCookie = cookies.get(COOKIE_NAME) !== undefined
-  if (hadCookie) {
-    cookies.delete(COOKIE_NAME, { path: "/" })
-    if (dev) {
-      console.log(
-        `[Purchase Success] Cleared ${COOKIE_NAME} cookie to trigger license re-sync.`,
-      )
-    }
-  } else if (dev) {
-    console.log(
-      `[Purchase Success] No ${COOKIE_NAME} cookie present; nothing to clear.`,
+export const load: PageServerLoad = async ({
+  locals,
+  url,
+  cookies,
+  setHeaders,
+}) => {
+  setHeaders({
+    "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer",
+  })
+  if (!locals.user) {
+    throw redirect(
+      303,
+      `/login?next=${encodeURIComponent(url.pathname + url.search)}`,
     )
   }
-
-  // This page doesn't need to return any specific data.
-  return {}
+  const userId = locals.user.id
+  const sessionId = url.searchParams.get("session_id")
+  const state = await checkCheckoutReturn({
+    userId,
+    sessionId,
+    preview: dev && url.searchParams.get("preview") === "1",
+    getCustomer: async () => {
+      const { data, error } = await supabaseAdmin
+        .from("stripe_customers")
+        .select("stripe_customer_id")
+        .eq("user_id", userId)
+        .maybeSingle()
+      if (error) throw error
+      return data?.stripe_customer_id ?? null
+    },
+    retrieve: async (id) => {
+      if (!env.PRIVATE_STRIPE_API_KEY) throw new Error("Stripe unavailable")
+      const stripe = new Stripe(env.PRIVATE_STRIPE_API_KEY, {
+        apiVersion: STRIPE_API_VERSION,
+        timeout: 5000,
+        maxNetworkRetries: 1,
+      })
+      return stripe.checkout.sessions.retrieve(id)
+    },
+  })
+  // A claim refresh never grants entitlements itself. Preserve legacy redirects
+  // and allow normal recovery on provider outage; no special refresh for a
+  // rejected foreign/malformed session or a development-only preview.
+  if (
+    state === "confirmed" ||
+    state === "pending" ||
+    state === "unavailable" ||
+    (!sessionId && state !== "preview")
+  ) {
+    cookies.delete(CLAIM_COOKIE, { path: "/" })
+  }
+  return { checkoutState: state }
 }

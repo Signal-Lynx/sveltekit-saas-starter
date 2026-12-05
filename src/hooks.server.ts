@@ -8,15 +8,34 @@ import type { SerializeOptions } from "cookie"
 import { sequence } from "@sveltejs/kit/hooks"
 import { withContext } from "#lib/server/logger.ts"
 import type { Database } from "#lib/types/database.ts"
-import { reportWebsiteError } from "#lib/server/errorApi.ts"
+import {
+  reportWebsiteError,
+  safeWebsiteDiagnostic,
+} from "#lib/server/errorApi.ts"
 import { redirect, error } from "@sveltejs/kit"
+import {
+  adminSurface,
+  authorizeAdmin,
+  hasAdminOrigin,
+  isReadMethod,
+} from "#lib/server/admin-authorization.ts"
+import {
+  accessConfig,
+  createAccessVerifier,
+} from "#lib/server/cloudflare-access.ts"
+import { supabaseAdmin } from "#lib/server/supabaseAdmin.ts"
+import {
+  createRateLimiter,
+  requestRateRule,
+  rateLimitResponse,
+} from "#lib/server/request-rate-limit.ts"
 
 // --- DYNAMIC DOMAIN CONFIGURATION -----------------------------------
 // Automatically derives 'admin.' and root domains from your PUBLIC_WEBSITE_BASE_URL
-// Example: If base URL is "https://www.signallynx.com"
-// MAIN_HOST = "www.signallynx.com"
-// ADMIN_HOST = "admin.signallynx.com"
-// ROOT_DOMAIN_COOKIE = ".signallynx.com"
+// Example: If base URL is "https://www.example.com"
+// MAIN_HOST = "www.example.com"
+// ADMIN_HOST = "admin.example.com"
+// ROOT_DOMAIN_COOKIE = ".example.com"
 
 const getDomainConfig = () => {
   const baseUrl = publicEnv.PUBLIC_WEBSITE_BASE_URL || "http://localhost:5173"
@@ -48,7 +67,7 @@ const ROOT_DOMAIN = ROOT_DOMAIN_COOKIE.startsWith(".")
 // ERROR TEST FUNCTION
 const forceErrorForTest: Handle = async ({ event, resolve }) => {
   // If we visit /test-error, this will throw a 500 error immediately.
-  if (event.url.pathname === "/test-error") {
+  if (dev && event.url.pathname === "/test-error") {
     throw error(500, { message: "FORCED_TEST_ERROR_FROM_HOOKS" })
   }
   // For all other pages, it does nothing.
@@ -58,14 +77,6 @@ const forceErrorForTest: Handle = async ({ event, resolve }) => {
 // -------------------------------
 // 0) Small utilities
 // -------------------------------
-function jsonSafe(data: unknown): string {
-  try {
-    return JSON.stringify(data)
-  } catch {
-    return String(data)
-  }
-}
-
 function safeOrigin(maybeUrl: string | undefined | null): string {
   if (!maybeUrl) return ""
   try {
@@ -75,20 +86,6 @@ function safeOrigin(maybeUrl: string | undefined | null): string {
   } catch {
     return ""
   }
-}
-
-function actionFailure(
-  status: number,
-  data: Record<string, unknown>,
-): Response {
-  return new Response(jsonSafe({ type: "failure", status, data }), {
-    status,
-    headers: {
-      "content-type": "application/json",
-      "cache-control": "no-store",
-      "x-sveltekit-action": "true",
-    },
-  })
 }
 
 // -------------------------------
@@ -195,8 +192,7 @@ const adminDomainGuard: Handle = async ({ event, resolve }) => {
   }
 
   // Treat BOTH the admin UI AND admin API routes as "admin traffic"
-  const isAdminTraffic =
-    path.startsWith("/admin") || path.startsWith("/api/admin")
+  const isAdminTraffic = !!adminSurface(path, event.route.id)
 
   // NEW: Block admin surfaces on Vercel deployment hostnames.
   // This prevents bypassing Cloudflare Access by hitting *.vercel.app directly.
@@ -278,7 +274,10 @@ const requestContext: Handle = async ({ event, resolve }) => {
 const securityHeaders: Handle = async ({ event, resolve }) => {
   const response = await resolve(event)
 
-  if (event.url.pathname.startsWith("/account")) {
+  if (
+    event.url.pathname.startsWith("/account") ||
+    adminSurface(event.url.pathname, event.route.id)
+  ) {
     response.headers.set("Cache-Control", "no-store, private")
   }
 
@@ -363,7 +362,12 @@ const securityHeaders: Handle = async ({ event, resolve }) => {
     )
   }
 
-  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin")
+  response.headers.set(
+    "Referrer-Policy",
+    event.url.pathname === "/account/purchase-success"
+      ? "no-referrer"
+      : "strict-origin-when-cross-origin",
+  )
   response.headers.set("X-Content-Type-Options", "nosniff")
   response.headers.set("X-Frame-Options", "DENY")
   response.headers.set("Cross-Origin-Resource-Policy", "same-site")
@@ -488,8 +492,10 @@ const supabase: Handle = async ({ event, resolve }) => {
     }
 
     const rawUser = data?.user
-    if (rawUser?.email) {
+    if (!supaErr && rawUser?.email) {
       supaUser = { id: rawUser.id, email: rawUser.email }
+      if (rawUser.email_confirmed_at)
+        event.locals.verifiedClaimEmail = rawUser.email
     }
   } catch (err) {
     console.warn("[auth:getUser] suppressed error", err)
@@ -525,10 +531,12 @@ const supabase: Handle = async ({ event, resolve }) => {
 
   event.locals.safeGetSession = async () => {
     try {
-      const { data } = await event.locals.supabase.auth.getUser()
-      const u = data?.user?.email
-        ? { id: data.user.id, email: data.user.email }
-        : null
+      const { data, error: authError } =
+        await event.locals.supabase.auth.getUser()
+      const u =
+        !authError && data?.user?.email
+          ? { id: data.user.id, email: data.user.email }
+          : null
       const { data: aal } =
         await event.locals.supabase.auth.mfa.getAuthenticatorAssuranceLevel()
       return {
@@ -581,118 +589,103 @@ const captureClientIp: Handle = async ({ event, resolve }) => {
 }
 
 // -------------------------------
-// 5b) Cloudflare Access metadata (optional, defense-in-depth)
+// 5b) Cloudflare Access origin verification (admin surfaces only)
 // -------------------------------
+const cfConfig = accessConfig(
+  env.PRIVATE_CF_ACCESS_TEAM_DOMAIN,
+  env.PRIVATE_CF_ACCESS_ADMIN_AUD,
+)
+const verifyAccess = cfConfig ? createAccessVerifier(cfConfig) : null
 const cloudflareAccessMeta: Handle = async ({ event, resolve }) => {
-  const headers = event.request.headers
+  if (
+    dev ||
+    building ||
+    event.url.hostname !== ADMIN_HOST ||
+    !adminSurface(event.url.pathname, event.route.id)
+  )
+    return resolve(event)
 
-  // Primary email header for Cloudflare Access, with a couple of fallbacks.
-  const email =
-    headers.get("cf-access-authenticated-user-email") ??
-    headers.get("cf-access-authenticated-user") ??
-    null
-
-  // Access JWT – presence indicates the request passed through Cloudflare Access.
-  const jwt =
-    headers.get("cf-access-jwt-assertion") ??
-    headers.get("cf_authorization") ??
-    null
-
-  event.locals.cfAccess = {
-    email,
-    hasJwt: !!jwt,
-  }
-
-  // Treat both UI and API admin routes as requiring protection
-  const isAdminPath =
-    event.url.pathname.startsWith("/admin") ||
-    event.url.pathname.startsWith("/api/admin")
-
-  // Remove env var check - security is mandatory in production
-  const isProd = !dev && !building
-
-  // Check if we are actually on the admin host
-  const isAdminHost = event.url.hostname === ADMIN_HOST
-
-  // Fail closed: If Prod + Admin Host + Admin Path + No Token = BLOCK
-  if (isProd && isAdminHost && isAdminPath && !jwt) {
-    console.warn("[cf-access] Missing Access token on admin route", {
-      path: event.url.pathname,
-      clientIp: event.locals.clientIp,
-      host: event.url.hostname,
+  const reject = (status: number, message: string) =>
+    new Response(message, {
+      status,
+      headers: { "Cache-Control": "private, no-store" },
     })
-    return new Response("Not Found", { status: 404 })
-  }
-
+  if (!verifyAccess)
+    return reject(503, "Admin access configuration unavailable")
+  const result = await verifyAccess(
+    event.request.headers.get("cf-access-jwt-assertion"),
+  )
+  if (result.status === "unavailable")
+    return reject(503, "Admin access verification temporarily unavailable")
+  if (result.status !== "valid") return reject(403, "Forbidden")
+  event.locals.cfAccess = { email: result.email, hasJwt: true }
   return resolve(event)
 }
 
-const rlBuckets = new Map<string, number[]>()
+// A layout is not an authorization boundary: actions, endpoint handlers and
+// child loads can execute without waiting for it. Check before any route runs.
+const adminAuthorization: Handle = async ({ event, resolve }) => {
+  const surface = adminSurface(event.url.pathname, event.route.id)
+  if (!surface) return resolve(event)
 
-function isAllowed(key: string, limit: number, windowMs: number): boolean {
-  const now = Date.now()
-  const timestamps = rlBuckets.get(key) ?? []
-  const inWindow = timestamps.filter((ts) => now - ts < windowMs)
-  if (inWindow.length >= limit) {
-    rlBuckets.set(key, inWindow)
-    return false
+  const response = (status: number, message: string) =>
+    new Response(message, {
+      status,
+      headers: { "Cache-Control": "no-store, private" },
+    })
+
+  if (
+    !hasAdminOrigin(
+      event.request.method,
+      event.request.headers.get("origin"),
+      event.url.origin,
+    )
+  ) {
+    return response(403, "Forbidden")
   }
-  inWindow.push(now)
-  rlBuckets.set(key, inWindow)
-  return true
+
+  const decision = await authorizeAdmin(event.locals.user, (id) =>
+    supabaseAdmin
+      .from("profiles")
+      .select("id, is_admin")
+      .eq("id", id)
+      .maybeSingle(),
+  )
+  if (decision.status === "allowed") {
+    event.locals.adminActor = decision.actor
+    return resolve(event)
+  }
+  if (decision.status === "unavailable") {
+    event.locals.log.warn("admin.authorization.unavailable")
+    return response(503, "Administrative service temporarily unavailable")
+  }
+  if (decision.status === "unauthenticated") {
+    if (surface === "ui" && isReadMethod(event.request.method)) {
+      const next = encodeURIComponent(event.url.pathname + event.url.search)
+      throw redirect(303, `/login?next=${next}`)
+    }
+    return response(401, "Unauthorized")
+  }
+  return response(surface === "ui" ? 404 : 403, "Forbidden")
 }
+
+const limiter = createRateLimiter()
 
 const rateLimit: Handle = async ({ event, resolve }) => {
   const { pathname } = event.url
   const method = event.request.method
-
   if (building) return resolve(event)
-  if (pathname === "/api/stripe/app-events" && method === "POST") {
-    return resolve(event)
+
+  const rule = requestRateRule({
+    pathname,
+    method,
+    ip: event.locals.clientIp,
+    userId: event.locals.user?.id,
+  })
+  if (rule) {
+    const decision = limiter.check(rule.key, rule.limit)
+    if (!decision.allowed) return rateLimitResponse(rule, decision.retryAfter)
   }
-
-  const ip = event.locals.clientIp || "0.0.0.0"
-
-  if (method === "POST") {
-    const key = `ip:${ip}`
-
-    // 1. Auth endpoints
-    if (pathname === "/access" || pathname === "/login/sign_in") {
-      if (!isAllowed(`auth:${key}`, 10, 60_000)) {
-        return actionFailure(429, {
-          errorMessage: "Too many attempts. Please try again in a minute.",
-        })
-      }
-    }
-
-    // 2. Public forms (Contact Us & Error Reporting) - NEW
-    if (pathname === "/contact_us" || pathname === "/api/report-error") {
-      // Limit to 5 requests per minute per IP
-      if (!isAllowed(`pub:${key}`, 5, 60_000)) {
-        return actionFailure(429, {
-          errorMessage: "Too many requests. Please wait a minute.",
-        })
-      }
-    }
-
-    // 3. Authenticated Account Area
-    if (pathname.startsWith("/account")) {
-      const userKey = event.locals.user?.id ?? key
-      if (!isAllowed(`acct:${userKey}`, 5, 60_000)) {
-        return actionFailure(429, {
-          errorMessage: "Rate limit exceeded. Please slow down.",
-        })
-      }
-    }
-  } else if (method === "GET" && pathname.startsWith("/account")) {
-    const navKey = event.locals.user?.id ?? `ip:${ip}`
-    if (!isAllowed(`acct:get:${navKey}`, 120, 60_000)) {
-      return new Response("Too many requests. Please slow down.", {
-        status: 429,
-      })
-    }
-  }
-
   return resolve(event)
 }
 
@@ -754,17 +747,17 @@ export const handleError: HandleServerError = async ({ error, event }) => {
   }
 
   // All OTHER errors still get reported + logged
-  reportWebsiteError(error, event.locals.user)
+  void reportWebsiteError(error, event.locals.user).catch(() => {})
 
+  const errorId = crypto.randomUUID()
   console.error("[handleError]", {
     path: event.url.pathname,
     userId: event.locals.user?.id,
-    error,
+    errorId,
+    diagnostic: safeWebsiteDiagnostic(error),
   })
 
-  const errorId = crypto.randomUUID()
-  const errorMessage =
-    "An unexpected error occurred. Our team has been notified."
+  const errorMessage = "An unexpected error occurred. Please try again."
 
   return {
     message: `${errorMessage} (Error ID: ${errorId})`,
@@ -781,10 +774,11 @@ export const handle: Handle = sequence(
   adminDomainGuard,
   requestContext,
   captureClientIp,
-  cloudflareAccessMeta, // enrich + (optionally) enforce Cloudflare Access for /admin
+  cloudflareAccessMeta, // verified Access assertion for protected admin surfaces
   siteGate,
   securityHeaders,
   supabase,
+  adminAuthorization,
   csrfGuard,
   rateLimit,
 )

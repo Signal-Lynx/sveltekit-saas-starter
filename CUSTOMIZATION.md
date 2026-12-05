@@ -145,7 +145,7 @@ Minimum required values:
 
 - Supabase public URL + anon key
 - Supabase service role key
-- Stripe API key + webhook secret
+- Stripe API key (webhook signing secret belongs to the licensing backend)
 
 Optional extras (already supported by the template):
 

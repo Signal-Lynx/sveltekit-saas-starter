@@ -3,56 +3,16 @@ import { fail, redirect } from "@sveltejs/kit"
 import * as env from "$app/env/private"
 import type { Actions, PageServerLoad } from "./$types"
 import { sendAdminEmail } from "#lib/mailer.ts"
+import { syncCustomerClaim } from "#lib/server/customer-claim.ts"
 import { lmFetch } from "#lib/server/subscription.ts"
-import { allProducts, type Product } from "#lib/data/products.ts"
+import { allProducts } from "#lib/data/products.ts"
 import type { LMEntitlement } from "#lib/types.ts"
 import { loadSubscriptionState } from "#lib/server/subscriptionLoader.ts"
+import { nextResetFromResponse } from "#lib/reset-telemetry.ts"
 import { appendCfAccessHeaders } from "#lib/server/license-api.ts"
 
 // --- Surface entitlements + resolved product names for display ---
-const normalize = (s?: string | null) => (s ?? "").trim().toLowerCase()
-type ProductWithStripe = Product & {
-  stripe_product_id?: string | null
-  stripe_price_id?: string | null
-}
-
-const byStripeProduct = new Map<string, Product>()
-const byStripePrice = new Map<string, Product>()
-const byInternalId = new Map<string, Product>()
-
-// Build lookup maps (first-wins to avoid hidden/duplicate variants reordering)
-for (const p of allProducts) {
-  const ps = p as ProductWithStripe
-  if (ps.stripe_product_id) {
-    const k = normalize(ps.stripe_product_id)
-    if (k && !byStripeProduct.has(k)) byStripeProduct.set(k, p)
-  }
-  if (ps.stripe_price_id) {
-    const k = normalize(ps.stripe_price_id)
-    if (k && !byStripePrice.has(k)) byStripePrice.set(k, p)
-  }
-  const k = normalize(p.id)
-  if (k && !byInternalId.has(k)) byInternalId.set(k, p)
-}
-
-function resolveProduct(
-  product_identifier?: string | null,
-  tier_identifier?: string | null,
-): Product | undefined {
-  const a = normalize(product_identifier)
-  const b = normalize(tier_identifier)
-  return (
-    (a &&
-      (byStripeProduct.get(a) ||
-        byStripePrice.get(a) ||
-        byInternalId.get(a))) ||
-    (b &&
-      (byStripeProduct.get(b) ||
-        byStripePrice.get(b) ||
-        byInternalId.get(b))) ||
-    undefined
-  )
-}
+import { mapIdentifierToProduct as resolveProduct } from "#lib/server/product_matcher.ts"
 
 export type LicenseRow = LMEntitlement & {
   product_name: string
@@ -65,7 +25,12 @@ export const load: PageServerLoad = async (event) => {
 
   // Build rows with resolved product names
   const licenses: LicenseRow[] = entitlements.map((e) => {
-    const prod = resolveProduct(e.product_identifier, e.tier_identifier)
+    const prod = resolveProduct(
+      e.product_identifier,
+      e.tier_identifier,
+      e.product_display_name,
+      e.tier_display_name,
+    )
     const product_name =
       prod?.name ||
       e.product_identifier ||
@@ -82,7 +47,12 @@ export const load: PageServerLoad = async (event) => {
 
   const sorted = licenses
     .map((row) => {
-      const prod = resolveProduct(row.product_identifier, row.tier_identifier)
+      const prod = resolveProduct(
+        row.product_identifier,
+        row.tier_identifier,
+        row.product_display_name,
+        row.tier_display_name,
+      )
       const idx =
         prod?.id && productOrder.has(prod.id)
           ? (productOrder.get(prod.id) as number)
@@ -143,15 +113,6 @@ function _deriveClientIp(
     headerIp ??
     "0.0.0.0"
   )
-}
-
-function _nextAllowedFrom(body: any): string | null {
-  const nextAtFromBody: string | null =
-    body?.next_allowed_reset_at ??
-    (typeof body?.retry_after_seconds === "number"
-      ? new Date(Date.now() + body.retry_after_seconds * 1000).toISOString()
-      : null)
-  return nextAtFromBody ?? null
 }
 
 // --- Named helpers -----------------------------------------------------------
@@ -236,16 +197,20 @@ async function doReset({ request, locals, getClientAddress }: ActionEvent) {
       body = null
     }
 
+    const nextAllowedAt = nextResetFromResponse(body)
+
     if (!res.ok || !body) {
       const detail =
         body?.detail ||
         body?.message ||
         raw ||
         `License server error (HTTP ${res.status}).`
-      return fail(res.status, { error: detail, licenseKey })
+      return fail(res.ok ? 502 : res.status, {
+        error: detail,
+        licenseKey,
+        nextAllowedAt,
+      })
     }
-
-    const nextAllowedAt = _nextAllowedFrom(body)
 
     if (body?.status === "success") {
       return {
@@ -313,76 +278,19 @@ async function doTicket({ request, locals, getClientAddress }: ActionEvent) {
       ticket: true,
       licenseKey,
       message:
-        "We logged your request. If you don’t see an email, please contact machineReset@signallynx.com.",
+        "We logged your request. If you don’t see an email, please contact support.",
     }
   }
 }
 
 export const actions: Actions = {
   // NEW: let this page trigger a claim-by-email like the Downloads page
-  refresh: async ({ cookies, locals, getClientAddress }) => {
-    // allow a fresh claim attempt in the layout
-    cookies.delete("lm_claim_check", { path: "/" })
-
-    try {
-      const user = (locals as any)?.user
-      if (user?.email && user?.id) {
-        const ip =
-          (locals as any)?.clientIp ??
-          (typeof getClientAddress === "function"
-            ? getClientAddress()
-            : undefined) ??
-          "0.0.0.0"
-
-        const lmBase = env.PRIVATE_LICENSE_MANAGER_URL?.replace(/\/+$/, "")
-        const lmKey =
-          env.PRIVATE_LM_INTERNAL_API_KEY || env.PRIVATE_LICENSE_MANAGER_API_KEY
-        if (lmBase && lmKey) {
-          const ctrl = new AbortController()
-          const to = setTimeout(() => ctrl.abort(), 8000)
-
-          const refreshHeaders: Record<string, string> = {
-            "Content-Type": "application/json",
-            "X-Internal-API-Key": lmKey,
-            "X-Forwarded-For": ip,
-            "X-Request-ID": (locals as any)?.requestId ?? "",
-            "ngrok-skip-browser-warning": "true",
-          }
-          appendCfAccessHeaders(refreshHeaders)
-
-          fetch(`${lmBase}/api/v1/internal/licenses/claim-by-email`, {
-            method: "POST",
-            headers: refreshHeaders,
-            body: JSON.stringify({
-              supabase_user_id: user.id,
-              email: user.email,
-            }),
-            signal: ctrl.signal,
-            cache: "no-store",
-          })
-            .then(async (r) => {
-              if (!r.ok) {
-                console.error(
-                  `[Claim License] LM API Error: ${r.status} ${await r.text()}`,
-                )
-              }
-            })
-            .catch((e) => {
-              console.error(
-                `[Claim License] Failed to connect to LM for license claim: ${e}`,
-              )
-            })
-            .finally(() => clearTimeout(to))
-        } else {
-          console.error("[Claim License] Missing LM env; skipping claim.")
-        }
-      }
-    } catch (e) {
-      console.error(`[Claim License] Unexpected error during refresh: ${e}`)
-    }
-
-    // bounce back here; layout will fetch fresh entitlements
-    throw redirect(303, "/account/reset-machine-id?refreshed=true")
+  refresh: async ({ cookies, locals, url }) => {
+    if (!locals.user)
+      throw redirect(303, "/login?next=/account/reset-machine-id")
+    const result = await syncCustomerClaim(locals, cookies, url, true)
+    const status = result === "ok" ? "refreshed=true" : "claim_failed=" + result
+    throw redirect(303, `/account/reset-machine-id?${status}`)
   },
 
   reset: doReset,

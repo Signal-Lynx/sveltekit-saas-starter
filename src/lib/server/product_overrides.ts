@@ -1,4 +1,10 @@
 // src/lib/server/product_overrides.ts
+import { dev } from "$app/env"
+import * as env from "$app/env/private"
+import {
+  isLocalPlaceholder,
+  readWithinBudget,
+} from "#lib/server/optional-provider-read.ts"
 import { supabaseAdmin } from "#lib/server/supabaseAdmin.ts"
 import { allProducts, type Product } from "#lib/data/products.ts"
 
@@ -30,16 +36,29 @@ let _inflight: Promise<Product[]> | null = null
 
 // Keep the same effective refresh cadence as before
 const TTL_MS = 30_000
+const QUERY_BUDGET_MS = 2_000
 
 /** Fetch overrides from Supabase and index them by product id. */
 async function fetchOverridesMap(): Promise<Map<string, OverrideRow>> {
   try {
     // Only request overrides for known products; unknown rows are ignored anyway
     const ids = allProducts.map((p) => p.id)
-    const { data, error } = await supabaseAdmin
-      .from("product_overrides")
-      .select("id, price_display, hidden, cta_label, footnote")
-      .in("id", ids)
+    const response = await readWithinBudget(
+      (signal) =>
+        supabaseAdmin
+          .from("product_overrides")
+          .select("id, price_display, hidden, cta_label, footnote")
+          .in("id", ids)
+          .abortSignal(signal),
+      QUERY_BUDGET_MS,
+    )
+    if (!response) {
+      console.warn(
+        "[product_overrides] Query timed out; using static products.",
+      )
+      return new Map()
+    }
+    const { data, error } = response
 
     if (error || !data) {
       console.warn(
@@ -67,6 +86,9 @@ async function fetchOverridesMap(): Promise<Map<string, OverrideRow>> {
  * Keeps the same order/shape as the static list.
  */
 export async function getAllProductsWithOverrides(): Promise<Product[]> {
+  if (isLocalPlaceholder(dev, env.PRIVATE_SUPABASE_URL, "supabase")) {
+    return allProducts
+  }
   const now = Date.now()
   if (_cache && now - _cache.at < TTL_MS) {
     return _cache.products

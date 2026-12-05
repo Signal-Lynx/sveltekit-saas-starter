@@ -4,6 +4,12 @@ import type { PageServerLoad, Actions } from "./$types"
 import { betaProducts } from "#lib/data/beta_products.ts"
 import type { BetaProduct as BetaProductDef } from "#lib/data/beta_products.ts"
 import * as env from "$app/env/private"
+import {
+  betaPolicy,
+  hasDownloadEntitlement,
+} from "#lib/server/customer-access.ts"
+import { supabaseAdmin } from "#lib/server/supabaseAdmin.ts"
+import { getUserSubscriptionState } from "#lib/server/subscription.ts"
 import { loadSubscriptionState } from "#lib/server/subscriptionLoader.ts"
 
 // --- Types ---
@@ -16,13 +22,6 @@ type ParentData = {
   profile?: { is_beta_tester?: boolean }
 }
 
-// Map Beta Product ID to its corresponding Production Product ID.
-const BETA_TO_PROD_ID_MAP: Record<string, string> = {
-  SignalShield_Beta: "script",
-  LynxRelay_Beta: "engine",
-  KeyCommander_Beta: "license-hub",
-}
-
 /**
  * Determines the status of a beta product for the current user.
  */
@@ -32,8 +31,10 @@ function computeStatus(
   getCookie: (name: string) => string | undefined,
 ): { status: Status; hasProductionLicense: boolean } {
   const hasCookie = getCookie(product.cookieName) === "true"
-  const requiredProdId = BETA_TO_PROD_ID_MAP[product.id]
-  const hasProductionLicense = productionEntitlements.has(requiredProdId)
+  const requiredProdId = betaPolicy(product.id)?.productId
+  const hasProductionLicense =
+    !!requiredProdId &&
+    hasDownloadEntitlement(requiredProdId, [...productionEntitlements])
 
   if (!hasProductionLicense) {
     return { status: "ineligible", hasProductionLicense: false }
@@ -81,7 +82,17 @@ export const load: PageServerLoad = async (event) => {
 
 // --- Actions ---
 export const actions: Actions = {
-  redeem: async ({ request, cookies }) => {
+  redeem: async ({ request, cookies, locals }) => {
+    if (!locals.user) return fail(401, { error: "Sign in first." })
+    const { data, error: profileError } = await supabaseAdmin
+      .from("profiles")
+      .select("is_beta_tester")
+      .eq("id", locals.user.id)
+      .maybeSingle()
+    if (profileError)
+      return fail(503, { error: "Beta access temporarily unavailable." })
+    if (data?.is_beta_tester !== true)
+      return fail(403, { error: "Beta access denied." })
     const formData = await request.formData()
     const passphrase = formData.get("passphrase")
     const productId = formData.get("productId")
@@ -95,9 +106,19 @@ export const actions: Actions = {
       return fail(404, { error: "Invalid beta product." })
     }
 
-    const expectedPassphrase = (
-      env as unknown as Record<string, string | undefined>
-    )[product.envVariable] as string | undefined
+    const required = betaPolicy(product.id)?.productId
+    const state = await getUserSubscriptionState(locals.user, {
+      forceReload: true,
+    })
+    if (state.lmError)
+      return fail(503, {
+        error: "License server temporarily unavailable.",
+        productId,
+      })
+    if (!required || !hasDownloadEntitlement(required, state.ownedProductIds))
+      return fail(403, { error: "Production license required.", productId })
+
+    const expectedPassphrase = env[product.envVariable as keyof typeof env]
 
     if (expectedPassphrase && passphrase === expectedPassphrase) {
       cookies.set(product.cookieName, "true", {

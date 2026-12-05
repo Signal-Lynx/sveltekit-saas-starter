@@ -148,6 +148,7 @@ This allows you to keep your main domain compatible with hosts like Vercel (whic
     - `www`: DNS Only (Grey Cloud) recommended for Vercel.
     - `admin`: Proxied (Orange Cloud) recommended for security.
 3.  **Environment:** Set `PUBLIC_WEBSITE_BASE_URL` to your main URL (e.g., `https://www.yourdomain.com`). The app will automatically derive the admin domain (`admin.yourdomain.com`) from this.
+4.  **Cloudflare Access:** Create or select a self-hosted Access application for your admin hostname and restrict its policy to administrators. Set `PRIVATE_CF_ACCESS_TEAM_DOMAIN` (including `https://`) and `PRIVATE_CF_ACCESS_ADMIN_AUD` (the admin application audience tag) in your production host environment. Both are non-secret Config values in Vercel. Redeploy after saving them. See [SECURITY.md](SECURITY.md) for the full configuration and verification steps.
 
 ---
 
@@ -198,16 +199,14 @@ cp .env.example .env
 Minimum required Supabase values (Supabase Dashboard → Project Settings → API):
 
 ```env
-PUBLIC_SUPABASE_URL="YOUR_SUPABASE_PROJECT_URL"
-PUBLIC_SUPABASE_ANON_KEY="YOUR_SUPABASE_ANON_KEY"
-
 PRIVATE_SUPABASE_URL="YOUR_SUPABASE_PROJECT_URL"
+PRIVATE_SUPABASE_ANON_KEY="YOUR_SUPABASE_ANON_KEY"
 PRIVATE_SUPABASE_SERVICE_ROLE="YOUR_SUPABASE_SERVICE_ROLE_KEY"
 ```
 
-Then add your Stripe keys and webhook secret for billing flows, plus any extras (Turnstile, R2, email, analytics).
+Then configure the Stripe API key and licensing backend URL/API key for the supplied production billing and entitlement implementation, plus any extras (Turnstile, R2, email, analytics). See [SECURITY.md](SECURITY.md) for production requirements and verification. Use your own test credentials during development.
 
-Stripe note: subscription state only stays accurate if your Stripe webhook endpoint is configured and receiving events.
+Stripe note: configure Stripe webhook delivery to your licensing backend (Key Commander), not the website. The website reads entitlements from the licensing service.
 
 ### 4) Run dev server
 
@@ -267,6 +266,8 @@ npm run test:e2e   # Playwright e2e
 
 ## Documentation (extras)
 
+Security and deployment hardening: [SECURITY.md](SECURITY.md)  
+Cloudflare WAF setup: [WAF_RULES_README.md](WAF_RULES_README.md)  
 Email setup: `email_docs.md`  
 Analytics setup: `analytics_docs.md`
 
@@ -288,3 +289,11 @@ Company site: https://www.signallynx.com
 ## Search terms (for discoverability)
 
 SvelteKit SaaS starter, Supabase Auth, Stripe subscriptions, Stripe webhooks, one-time purchases, entitlements, admin dashboard, Cloudflare Turnstile, Cloudflare R2 downloads, Cloudflare Pages deploy, SaaS template, boilerplate, Signal Lynx, SignalLynx, Signal-Lynx, KeyCommander, Key Commander, Key-Commander, NightShiftNation.
+
+### Security upgrade configuration
+
+- For production administration, configure `PUBLIC_WEBSITE_BASE_URL` for your own domain and protect its `admin.` subdomain with Cloudflare Access. Set `PRIVATE_CF_ACCESS_TEAM_DOMAIN` to the HTTPS issuer (for example, `https://your-team.cloudflareaccess.com`) and `PRIVATE_CF_ACCESS_ADMIN_AUD` to the audience tag for that admin application. These are server-side configuration values, not API keys. The outbound License Manager service-token pair is separate. A verified Access assertion and the authenticated Supabase admin role are both required on production admin routes; localhost retains the admin role check.
+- Stripe webhooks for commercial fulfillment belong to your License Manager. The former website audit-only webhook route `/api/stripe/app-events` has been removed; existing deployments must confirm their webhook destination before updating. No additional Supabase migration is required.
+- `PRIVATE_LM108_RECONCILE_SANDBOX_URL` is optional and must remain unset for normal production use. The existing license claim and entitlement API remains the default.
+- The bundled sample catalog and download policy use Hoverboard, Society (including Hoverboard access), and Timeline C. When customizing the products, update `src/lib/data/products.ts`, `src/lib/data/beta_products.ts`, `src/config.ts`, and `src/lib/server/customer-access.ts` together. Keep the exact identifier aliases in `src/lib/server/entitlement-policy.ts` aligned with your License Manager.
+- Run `npm ci`, `npm run format`, `npm run lint`, `npm run check`, `npm run test:run`, `node --test "scripts/*.test.mjs"`, and `npm run build` using Node 24 before releasing changes. Use test-mode provider credentials for checkout and fulfillment testing.

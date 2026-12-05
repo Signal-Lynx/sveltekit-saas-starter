@@ -40,13 +40,10 @@
     data.bannerErrorCopy ?? "We’re having trouble reaching the license server.",
   )
   const lmSlow = $derived(data.lmSlow ?? null)
-
-  // --- NEW: Read checkout error from URL ---
   const checkoutError = $derived(
     page.url.searchParams.get("error") === "checkout_unavailable",
   )
-  const checkoutErrorMessage =
-    "Checkout is temporarily unavailable because our licensing server is offline. Please try again in a few minutes."
+  const checkoutPaused = $derived(Boolean(lmError || checkoutError))
 
   /**
    * Safe date formatter:
@@ -76,6 +73,7 @@
   function kindLabel(kind: ActiveProductRowWithDates["kind"]): string {
     if (kind === "subscription") return "Subscription"
     if (kind === "included") return "Included bonus"
+    if (kind === "perpetual") return "Perpetual license"
     return "One-time buy"
   }
 
@@ -113,18 +111,6 @@
   Manage subscriptions, payment methods, and invoices.
 </p>
 
-<!-- --- NEW: Checkout Error Banner --- -->
-{#if checkoutError}
-  <div
-    class="alert alert-error mt-4"
-    role="alert"
-    aria-live="assertive"
-    aria-atomic="true"
-  >
-    <span>{checkoutErrorMessage}</span>
-  </div>
-{/if}
-
 {#if lmSlow && !lmError}
   <!-- Slow (but not errored) – message chosen on the server -->
   <div
@@ -147,18 +133,19 @@
   </div>
 {/if}
 
-{#if lmError}
-  <!-- Warning banner, using server-picked copy + original detail -->
+{#if checkoutPaused}
+  <!-- New purchases are paused; existing billing remains independent. -->
   <div
     class="alert alert-warning mt-4"
     role="status"
     aria-live="polite"
     aria-atomic="true"
   >
-    <span
-      >{bannerErrorCopy} Your access is safe, but we can't show your current products
-      or allow new purchases right now.</span
-    >
+    <span>
+      {lmError ? bannerErrorCopy : "Checkout is temporarily unavailable."}
+      New purchases are temporarily paused so we can deliver your software after purchase.
+      Please try again shortly. You can still manage your existing billing.
+    </span>
     <div>
       <button
         type="button"
@@ -172,7 +159,7 @@
   </div>
 {/if}
 
-{#if !isActiveCustomer && !lmError}
+{#if !isActiveCustomer && !checkoutPaused}
   <div class="mt-4 mb-8">
     <p class="text-lg font-semibold text-base-content/90">
       No active products yet
@@ -248,7 +235,9 @@
         </ul>
       {:else}
         <p class="text-base-content/70 mt-2">
-          No active subscriptions detected.
+          {lmError
+            ? "License status temporarily unavailable."
+            : "No active subscriptions detected."}
         </p>
       {/if}
 

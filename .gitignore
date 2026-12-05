@@ -44,3 +44,9 @@ supabase/.temp/
 
 # Obsolete folder
 static/downloads/
+
+# Local archives and qualification output
+*.zip
+*.patch
+LOCALHOST_RESULTS*/
+local-qualification/

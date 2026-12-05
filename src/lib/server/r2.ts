@@ -4,6 +4,8 @@ import {
   type _Object,
 } from "@aws-sdk/client-s3"
 import * as env from "$app/env/private"
+import { dev } from "$app/env"
+import { isLocalPlaceholder } from "#lib/server/optional-provider-read.ts"
 
 // Initialize the S3 client for R2
 const s3 = new S3Client({
@@ -34,6 +36,7 @@ export async function listFiles(
   baseUrl: string,
   bucket?: string,
 ): Promise<R2File[]> {
+  if (isLocalPlaceholder(dev, env.PRIVATE_R2_ENDPOINT, "r2")) return []
   try {
     const targetBucket = bucket ?? env.PRIVATE_R2_BUCKET_NAME!
 
@@ -54,7 +57,7 @@ export async function listFiles(
         return {
           key,
           name,
-          url: `${baseUrl.replace(/\/+$/, "")}/${key}`,
+          url: `${baseUrl.replace(/\/+$/, "")}/${key.split("/").map(encodeURIComponent).join("/")}`,
           size: item.Size || 0,
           lastModified: item.LastModified || new Date(),
         }

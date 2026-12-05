@@ -15,6 +15,7 @@ import type { EntitlementStatus } from "#lib/types.ts"
 const STATUS_TO_BADGE = {
   active: "badge-success",
   developer: "badge-info",
+  promotional: "badge-info",
   trial: "badge-warning",
   inactive: "badge-ghost",
   blocked: "badge-ghost",

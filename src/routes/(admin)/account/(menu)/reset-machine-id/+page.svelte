@@ -1,11 +1,13 @@
 <!-- FILE: src/routes/(admin)/account/(menu)/reset-machine-id/+page.svelte -->
 <script lang="ts">
   import { getContext } from "svelte"
+  import { page } from "$app/state"
   import { enhance } from "$app/forms"
   import type { SubmitFunction } from "$app/forms"
   import type { Writable } from "svelte/store"
+  import { nextResetTimestamp } from "#lib/reset-telemetry.ts"
   import { badgeClassForStatus } from "#lib/ui/badge.ts"
-  import type { LMEntitlement } from "#lib/types.ts"
+  import { ACTIVEISH_STATUSES, type LMEntitlement } from "#lib/types.ts"
   import { browser } from "$app/env"
   import { SITE_CONFIG, WebsiteName } from "../../../../../config"
 
@@ -85,6 +87,13 @@
 </svelte:head>
 
 <!-- NEW: Error Banner -->
+{#if page.url.searchParams.has("claim_failed")}
+  <div role="alert" class="alert alert-warning">
+    License sync could not complete. Confirm your account email and try again
+    shortly.
+  </div>
+{/if}
+
 {#if lmError}
   <div role="alert" class="alert alert-warning mb-6">
     <svg
@@ -128,7 +137,7 @@
     {#if (data.licenses ?? []).length > 0}
       <ul class="divide-y divide-base-300/70">
         {#each data.licenses as e (e.license_key)}
-          {#if e.status === "active" || e.status === "trial" || e.status === "developer"}
+          {#if (ACTIVEISH_STATUSES as readonly string[]).includes(e.status)}
             <li class="py-4">
               <div class="flex flex-col gap-2">
                 <div class="flex flex-wrap items-center justify-between gap-3">
@@ -147,17 +156,16 @@
                       </code>
                     </div>
 
-                    {#if cooldowns[e.license_key] || e.next_allowed_reset_at}
+                    {#if cooldowns[e.license_key] || nextResetTimestamp(e)}
                       <div class="mt-1 text-xs text-base-content/60">
                         Next eligible:
-                        {#if fmtDate(cooldowns[e.license_key] || e.next_allowed_reset_at)}
+                        {#if fmtDate(cooldowns[e.license_key] || nextResetTimestamp(e))}
                           {fmtDate(
-                            cooldowns[e.license_key] || e.next_allowed_reset_at,
+                            cooldowns[e.license_key] || nextResetTimestamp(e),
                           )}
                           (<span class="font-medium text-base-content/70"
                             >{humanUntil(
-                              cooldowns[e.license_key] ||
-                                e.next_allowed_reset_at,
+                              cooldowns[e.license_key] || nextResetTimestamp(e),
                             )}</span
                           >)
                         {:else}
@@ -193,10 +201,7 @@
                     <button
                       type="submit"
                       class="btn btn-primary btn-sm md:btn-md btn-gradient-electric"
-                      disabled={busy[e.license_key] ||
-                        msUntil(
-                          cooldowns[e.license_key] || e.next_allowed_reset_at,
-                        ) > 0}
+                      disabled={busy[e.license_key]}
                       onclick={(ev) => {
                         const name = e.product_name ?? "this license"
                         if (

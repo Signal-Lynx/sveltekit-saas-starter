@@ -6,13 +6,18 @@
   import type { ActiveProductRow } from "#lib/server/subscription.ts"
   import { badgeClassForStatus } from "#lib/ui/badge.ts"
   import { browser } from "$app/env"
+  import { page } from "$app/state"
+  import { SocialTelegram } from "../../../../config"
 
   // ---- Admin section context (robust to missing context) ----
   const adminSection = getContext<Writable<string> | undefined>("adminSection")
   adminSection?.set("home")
 
   // ---- Typed props from SvelteKit ----
-  const { data } = $props() as { data: PageData & { lmError?: string | null } }
+  const { data, form } = $props() as {
+    data: PageData & { lmError?: string | null }
+    form?: { recovery?: string[] } | null
+  }
 
   // Booleans & safe fallbacks
   const isActiveCustomer = $derived.by(() => data?.isActiveCustomer === true)
@@ -69,12 +74,42 @@
   </div>
 {/if}
 
-<div class="mb-8">
-  <h1 class="text-4xl font-bold text-primary">Operator Dashboard</h1>
-  <p class="text-xl mt-2">
-    Welcome back, {displayName}.
-  </p>
+<div
+  class="mb-8 flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-start"
+>
+  <div>
+    <h1 class="text-4xl font-bold text-primary">Operator Dashboard</h1>
+    <p class="text-xl mt-2">Welcome back, {displayName}.</p>
+    <p class="text-sm mt-2">
+      If a recent purchase has not appeared, refresh your licenses.
+    </p>
+  </div>
+  <form method="POST" action="?/refresh">
+    <button type="submit" class="btn btn-outline btn-sm"
+      >Refresh My Licenses</button
+    >
+  </form>
 </div>
+
+{#if form?.recovery}
+  <div role="status" class="alert alert-info mb-4">
+    <div>
+      {#each form.recovery as message}
+        <p>{message}</p>
+      {/each}
+    </div>
+  </div>
+{:else if page.url.searchParams.has("claim_failed")}
+  <div role="alert" class="alert alert-warning mb-4">
+    License sync could not complete. Confirm your account email and try again
+    shortly.
+  </div>
+{:else if page.url.searchParams.has("refreshed") && !lmError}
+  <div role="status" class="alert alert-info mb-4">
+    License information refreshed. Recent purchases may still be processing in
+    the license service.
+  </div>
+{/if}
 
 {#if isActiveCustomer}
   <!-- ========== VIEW FOR ACTIVE SUBSCRIBERS ========== -->
@@ -144,7 +179,7 @@
           >
           <a href="/docs" class="btn btn-outline">Read the Docs</a>
           <a
-            href="https://t.me/SignalLynx"
+            href={SocialTelegram}
             target="_blank"
             rel="noopener noreferrer"
             class="btn btn-outline">Join Command on Telegram</a

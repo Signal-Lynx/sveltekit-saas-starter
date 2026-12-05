@@ -5,6 +5,7 @@ import * as env from "$app/env/private"
 import { WebsiteBaseUrl } from "../../../../../config"
 import Stripe from "stripe"
 import { STRIPE_API_VERSION } from "#lib/server/stripe-version.ts"
+import { portalIdempotencyKey } from "#lib/server/billing-idempotency.ts"
 import { getOrCreateCustomerId } from "#lib/server/subscription_helpers.ts"
 
 // ---------- Stripe singleton (avoids HMR re-inits) ----------
@@ -21,16 +22,6 @@ function getStripe(): Stripe {
 function buildReturnUrl(origin: string): string {
   const base = WebsiteBaseUrl || origin
   return new URL("/account/billing", base).toString()
-}
-
-// Prefer client-provided key; otherwise use a short time bucket to dedupe double-clicks/retries
-function computeIdempotencyKey(
-  userId: string,
-  provided?: string | null,
-): string {
-  if (provided && provided.trim()) return provided.trim()
-  const bucket = Math.floor(Date.now() / 1000 / 15) // 15s window
-  return `bp:${userId}:${bucket}`
 }
 
 // Simple structured logs without changing runtime deps
@@ -104,7 +95,7 @@ export const POST: RequestHandler = async (event) => {
   const providedKey =
     request.headers.get("idempotency-key") ??
     request.headers.get("Idempotency-Key")
-  const idempotencyKey = computeIdempotencyKey(user.id, providedKey)
+  const idempotencyKey = portalIdempotencyKey(user.id, customerId, providedKey)
 
   logInfo("Creating Stripe Billing Portal session", {
     ...ctx,
