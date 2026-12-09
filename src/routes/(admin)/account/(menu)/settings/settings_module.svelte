@@ -74,6 +74,16 @@
 
       // 2) Keep form values / validation messages in sync without full reset
       await update({ reset: false })
+      // Passwords never come from server action data or remain after a submission.
+      for (const field of fields) {
+        if (field.inputType === "password") {
+          const input = document.getElementById(
+            field.id,
+          ) as HTMLInputElement | null
+          if (input) input.value = ""
+          showPasswords[field.id] = false
+        }
+      }
 
       // 3) Apply action state for success/failure
       if (result.type === "success" || result.type === "failure") {
@@ -124,6 +134,7 @@
   const inputAriaInvalid = (id: string) =>
     fieldError(page?.form, id) ? "true" : "false"
   const inputAutocomplete = (id: string, inputType?: string) => {
+    if (id === "currentPassword") return "current-password"
     if (inputType === "password" || /password/i.test(id)) return "new-password"
     if (/email/i.test(id)) return "email"
     if (/name/i.test(id)) return "name"
@@ -154,13 +165,14 @@
               class="stroke-current shrink-0 h-6 w-6"
               fill="none"
               viewBox="0 0 24 24"
-              ><path
+            >
+              <path
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 stroke-width="2"
                 d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-              /></svg
-            >
+              />
+            </svg>
           {/if}
           <span>{message}</span>
         </div>
@@ -209,9 +221,7 @@
                     class="input w-full pr-12 {fieldError(page?.form, field.id)
                       ? 'input-error'
                       : ''}"
-                    value={page.form
-                      ? (page.form[field.id] as string)
-                      : field.initialValue}
+                    value=""
                     maxlength={field.maxlength ?? undefined}
                     aria-invalid={inputAriaInvalid(field.id)}
                     autocomplete={inputAutocomplete(field.id, field.inputType)}
@@ -291,13 +301,14 @@
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
-                  ><path
+                >
+                  <path
                     stroke-linecap="round"
                     stroke-linejoin="round"
                     stroke-width="2"
                     d="M5 13l4 4L19 7"
-                  /></svg
-                >
+                  />
+                </svg>
                 {successTitle}
               {:else}
                 {saveButtonTitle}
@@ -309,8 +320,10 @@
               class="btn btn-sm {dangerous
                 ? 'btn-error'
                 : 'btn-primary'} {editButtonClass}"
-              role="button">{editButtonTitle}</a
+              role="button"
             >
+              {editButtonTitle}
+            </a>
           {/if}
         </div>
       </form>

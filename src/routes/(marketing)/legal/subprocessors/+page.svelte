@@ -17,9 +17,9 @@
       </thead>
       <tbody>
         <tr><td>Stripe</td><td>Payments</td><td>US/EU</td></tr>
-        <tr
-          ><td>Supabase</td><td>Cloud Hosting &amp; Database</td><td>US</td></tr
-        >
+        <tr>
+          <td>Supabase</td><td>Cloud Hosting &amp; Database</td><td>US</td>
+        </tr>
         <tr><td>Resend</td><td>Transactional Email</td><td>US</td></tr>
         <tr><td>Cloudflare</td><td>CDN &amp; DNS</td><td>Global</td></tr>
       </tbody>

@@ -1,6 +1,16 @@
 // src/routes/(admin)/account/(menu)/settings/change_password/+page.server.ts
 // Handles password reset requests for authenticated users
-import type { Actions } from "./$types"
+import type { Actions, PageServerLoad } from "./$types"
+
+export const load: PageServerLoad = async ({ locals }) => {
+  const session = await locals.safeGetSession()
+  const methods = session.user?.id === locals.user?.id ? session.amr : null
+  const hasMethod = (name: string) =>
+    (methods ?? []).some((entry) =>
+      typeof entry === "string" ? entry === name : entry?.method === name,
+    )
+  return { hasPassword: hasMethod("password"), usingOAuth: hasMethod("oauth") }
+}
 
 export const actions: Actions = {
   requestPasswordReset: async ({

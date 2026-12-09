@@ -46,8 +46,10 @@
         <a
           href="/login/sign_in"
           class="link link-secondary"
-          data-sveltekit-preload-data>sign in</a
+          data-sveltekit-preload-data
         >
+          sign in
+        </a>
         and try again.
       </p>
       <p>
@@ -55,8 +57,10 @@
         <a
           href="/login/forgot_password"
           class="link link-secondary"
-          data-sveltekit-preload-data>reset it here</a
-        >.
+          data-sveltekit-preload-data
+        >
+          reset it here
+        </a>.
       </p>
     </div>
   </section>

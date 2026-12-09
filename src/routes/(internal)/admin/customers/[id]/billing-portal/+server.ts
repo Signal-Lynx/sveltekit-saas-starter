@@ -15,11 +15,11 @@ function ensureUserId(id: string | undefined): string {
   return String(id).trim()
 }
 
-export const GET: RequestHandler = async ({ locals, params, url }) => {
+export const POST: RequestHandler = async ({ locals, params, url }) => {
   const actorId = requireActorId(locals as App.Locals)
   const userId = ensureUserId(params.id)
 
-  console.info("[admin.billing-portal] GET hit", { userId })
+  console.info("[admin.billing-portal] POST hit", { userId })
 
   const returnUrl = new URL(`/admin/customers/${userId}`, url).toString()
 

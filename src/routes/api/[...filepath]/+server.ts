@@ -1,3 +1,4 @@
+import { hasAccess, betaScope } from "#lib/server/gate-access.ts"
 // src/routes/api/[...filepath]/+server.ts (Updated for dynamic file handling)
 
 import { redirect } from "@sveltejs/kit"
@@ -60,7 +61,10 @@ export const GET: RequestHandler = async (event) => {
         return reply(503, "Beta access temporarily unavailable. Please retry.")
       betaTester = data?.is_beta_tester === true
       if (!betaTester) return reply(403, "Beta access denied.")
-      betaUnlocked = event.cookies.get(product.cookieName) === "true"
+      betaUnlocked = hasAccess(
+        event.cookies.get(product.cookieName),
+        betaScope(product, locals.user.id),
+      )
     }
     const state = policy.productId
       ? await getUserSubscriptionState(locals.user, {

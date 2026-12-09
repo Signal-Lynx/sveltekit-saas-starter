@@ -386,8 +386,10 @@
       <button
         onclick={() => handleManualScroll("backward")}
         class="btn btn-circle btn-neutral absolute left-0 top-1/2 -translate-y-1/2 z-20 hidden md:flex opacity-0 group-hover:opacity-100 transition-opacity"
-        aria-label="Previous">❮</button
+        aria-label="Previous"
       >
+        ❮
+      </button>
 
       <div
         bind:this={scrollContainer}
@@ -421,8 +423,10 @@
       <button
         onclick={() => handleManualScroll("forward")}
         class="btn btn-circle btn-neutral absolute right-0 top-1/2 -translate-y-1/2 z-20 hidden md:flex opacity-0 group-hover:opacity-100 transition-opacity"
-        aria-label="Next">❯</button
+        aria-label="Next"
       >
+        ❯
+      </button>
     </div>
   </div>
 </div>
@@ -482,12 +486,13 @@
             viewBox="0 0 24 24"
             stroke="currentColor"
             stroke-width="2"
-            ><path
+          >
+            <path
               stroke-linecap="round"
               stroke-linejoin="round"
               d="M14 5l7 7m0 0l-7 7m7-7H3"
-            /></svg
-          >
+            />
+          </svg>
         </div>
       </a>
     </div>

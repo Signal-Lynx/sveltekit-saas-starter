@@ -234,17 +234,18 @@
       class="stroke-current shrink-0 h-6 w-6"
       fill="none"
       viewBox="0 0 24 24"
-      ><path
+    >
+      <path
         stroke-linecap="round"
         stroke-linejoin="round"
         stroke-width="2"
         d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-      /></svg
-    >
-    <span
-      >License information refreshed. Recent purchases may still be processing
-      in the license service.</span
-    >
+      />
+    </svg>
+    <span>
+      License information refreshed. Recent purchases may still be processing in
+      the license service.
+    </span>
   </div>
 {/if}
 
@@ -255,13 +256,14 @@
       class="stroke-current shrink-0 h-6 w-6"
       fill="none"
       viewBox="0 0 24 24"
-      ><path
+    >
+      <path
         stroke-linecap="round"
         stroke-linejoin="round"
         stroke-width="2"
         d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-      /></svg
-    >
+      />
+    </svg>
     <div>
       <h3 class="font-bold">License Server Unavailable</h3>
       <div class="text-sm">
@@ -274,8 +276,10 @@
         class="btn btn-sm"
         onclick={() => {
           if (typeof window !== "undefined") window.location.reload()
-        }}>Retry</button
+        }}
       >
+        Retry
+      </button>
     </div>
   </div>
 {/if}
@@ -313,8 +317,9 @@
                 href={file.url}
                 rel="external"
                 class="btn btn-primary btn-gradient-electric"
-                >Download {file.name}</a
               >
+                Download {file.name}
+              </a>
             {/each}
           </div>
         </div>
@@ -417,8 +422,9 @@
                 href={file.url}
                 rel="external"
                 class="btn btn-primary btn-gradient-electric"
-                >Download {file.name}</a
               >
+                Download {file.name}
+              </a>
             {/each}
           </div>
         </div>
@@ -503,8 +509,9 @@
           <a
             href="/account/billing"
             class="btn btn-primary btn-lg btn-gradient-electric"
-            >Choose Your Arsenal</a
           >
+            Choose Your Arsenal
+          </a>
         </div>
       </div>
     </div>

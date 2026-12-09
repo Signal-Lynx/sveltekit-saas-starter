@@ -187,3 +187,16 @@ test("malformed rows never manufacture ownership", () => {
     [blocked],
   )
 })
+
+test("portal idempotency isolates return origin when sessions are host-only", () => {
+  const create = (origin) =>
+    portalIdempotencyKey("a", "cus_a", "same", 0, `${origin}/account/billing`)
+  assert.equal(
+    create("https://www.fixture.invalid"),
+    create("https://www.fixture.invalid"),
+  )
+  assert.notEqual(
+    create("https://www.fixture.invalid"),
+    create("https://fixture.invalid"),
+  )
+})

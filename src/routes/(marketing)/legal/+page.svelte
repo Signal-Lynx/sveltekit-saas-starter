@@ -26,7 +26,9 @@
 
   <p class="mt-8!">
     If you have any questions about these documents, please don't hesitate to <a
-      href="/contact_us">contact us</a
-    >.
+      href="/contact_us"
+    >
+      contact us
+    </a>.
   </p>
 </ContentPage>

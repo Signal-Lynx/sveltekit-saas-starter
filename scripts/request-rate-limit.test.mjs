@@ -120,7 +120,26 @@ test("API response has retry metadata and JSON", async () => {
   assert.match(response.headers.get("cache-control"), /no-store/)
   assert.equal((await response.json()).success, false)
 })
-test("action response retains failure envelope", async () => {
+test("enhanced action uses a serialized failure envelope", async () => {
+  const request = new Request("https://fixture.invalid/access", {
+    headers: { "x-sveltekit-action": "true" },
+  })
+  const response = rateLimitResponse(
+    rule("/access"),
+    60,
+    request,
+    JSON.stringify,
+  )
+  const result = await response.json()
+  assert.equal(response.status, 429)
+  assert.equal(result.type, "failure")
+  assert.equal(result.status, 429)
+  assert.equal(typeof result.data, "string")
+  assert.equal(JSON.parse(result.data).error, rule("/access").message)
+})
+test("non-enhanced action gets a readable 429 with retry metadata", async () => {
   const response = rateLimitResponse(rule("/access"), 60)
-  assert.equal((await response.json()).type, "failure")
+  assert.equal(response.status, 429)
+  assert.equal(response.headers.get("retry-after"), "60")
+  assert.equal(await response.text(), rule("/access").message)
 })

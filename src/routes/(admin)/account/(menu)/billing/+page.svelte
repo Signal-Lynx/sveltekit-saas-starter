@@ -206,9 +206,9 @@
                   >
                     {row.name}
                   </span>
-                  <span class={kindBadgeClass(row.kind)}
-                    >{kindLabel(row.kind)}</span
-                  >
+                  <span class={kindBadgeClass(row.kind)}>
+                    {kindLabel(row.kind)}
+                  </span>
                 </div>
 
                 <!-- Friendly date line -->

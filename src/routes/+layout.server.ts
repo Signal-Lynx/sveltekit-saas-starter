@@ -1,3 +1,4 @@
+import { hasAccess, siteScope } from "#lib/server/gate-access.ts"
 // src/routes/+layout.server.ts
 import * as env from "$app/env/private"
 import type { LayoutServerLoad } from "./$types"
@@ -14,19 +15,15 @@ function isNonEmptyEnv(value: string | undefined): boolean {
   return typeof value === "string" && value.trim().length > 0
 }
 
-function cookieBoolean(value: string | undefined | null): boolean {
-  if (!value) return false
-  const v = value.trim().toLowerCase()
-  // Accept common truthy variants without changing existing behavior for "true"
-  return v === "true" || v === "1" || v === "yes"
-}
-
 export const load: LayoutServerLoad = async ({ cookies, locals, depends }) => {
   // Invalidate when gate-related state changes
   depends("app:gate")
 
   const siteGateActive = isNonEmptyEnv(env.PRIVATE_SITE_ACCESS_PASSWORD)
-  const siteAccessGranted = cookieBoolean(cookies.get("site_access_granted"))
+  const siteAccessGranted = hasAccess(
+    cookies.get("site_access_granted"),
+    siteScope(),
+  )
 
   const user = locals.user ?? null
 

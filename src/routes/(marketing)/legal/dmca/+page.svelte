@@ -61,8 +61,9 @@ To: ${SITE_CONFIG.legalEmail}
     {#if showContact}
       <li>
         <strong>Email:</strong>
-        <a href={`mailto:${SITE_CONFIG.legalEmail}`}>{SITE_CONFIG.legalEmail}</a
-        >
+        <a href={`mailto:${SITE_CONFIG.legalEmail}`}>
+          {SITE_CONFIG.legalEmail}
+        </a>
       </li>
       <li>
         <strong>Telephone:</strong>
@@ -181,17 +182,17 @@ To: ${SITE_CONFIG.legalEmail}
 
   <h2>Email Templates</h2>
   <details class="my-2">
-    <summary class="cursor-pointer font-semibold"
-      >DMCA Takedown Notice (Copy/Paste)</summary
-    >
+    <summary class="cursor-pointer font-semibold">
+      DMCA Takedown Notice (Copy/Paste)
+    </summary>
     <pre
       class="mt-2 p-4 bg-base-200 rounded-lg text-sm whitespace-pre-wrap">{dmcaNoticeTemplate}</pre>
   </details>
 
   <details class="my-2">
-    <summary class="cursor-pointer font-semibold"
-      >DMCA Counter-Notice (Copy/Paste)</summary
-    >
+    <summary class="cursor-pointer font-semibold">
+      DMCA Counter-Notice (Copy/Paste)
+    </summary>
     <pre
       class="mt-2 p-4 bg-base-200 rounded-lg text-sm whitespace-pre-wrap">{dmcaCounterNoticeTemplate}</pre>
   </details>

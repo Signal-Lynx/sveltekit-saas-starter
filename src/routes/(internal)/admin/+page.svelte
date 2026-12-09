@@ -347,14 +347,14 @@
     <span class="badge badge-outline">Stripe: {data.stripe_mode}</span>
     <span class="badge badge-outline">Scope: {data.scope}</span>
     {#if data.summary.last_snapshot_day}
-      <span class="badge badge-outline"
-        >Last snapshot: {data.summary.last_snapshot_day}</span
-      >
+      <span class="badge badge-outline">
+        Last snapshot: {data.summary.last_snapshot_day}
+      </span>
     {/if}
     {#if data.scope === "allowlist"}
-      <span class="text-base-content/60"
-        >(price IDs: {data.allowlistCount})</span
-      >
+      <span class="text-base-content/60">
+        (price IDs: {data.allowlistCount})
+      </span>
     {/if}
   </div>
 
@@ -492,9 +492,9 @@
       aria-labelledby="stripe-net-12m-title stripe-net-12m-desc"
     >
       <title id="stripe-net-12m-title">Stripe Net Paid — last 12 months</title>
-      <desc id="stripe-net-12m-desc"
-        >Net paid (gross minus refunds) per month.</desc
-      >
+      <desc id="stripe-net-12m-desc">
+        Net paid (gross minus refunds) per month.
+      </desc>
 
       {#each tsNetChart.yTicks as t, _yi (t.y)}
         <line
@@ -576,11 +576,12 @@
       role="img"
       aria-labelledby="stripe-newcust-12m-title stripe-newcust-12m-desc"
     >
-      <title id="stripe-newcust-12m-title">New Customers — last 12 months</title
-      >
-      <desc id="stripe-newcust-12m-desc"
-        >Count of newly created Stripe customers per month.</desc
-      >
+      <title id="stripe-newcust-12m-title">
+        New Customers — last 12 months
+      </title>
+      <desc id="stripe-newcust-12m-desc">
+        Count of newly created Stripe customers per month.
+      </desc>
 
       {#each tsNewCustChart.yTicks as t, _yi (t.y)}
         <line
@@ -658,9 +659,9 @@
       aria-labelledby="stripe-active-12m-title stripe-active-12m-desc"
     >
       <title id="stripe-active-12m-title">Active Subs — last 12 months</title>
-      <desc id="stripe-active-12m-desc"
-        >Subscriptions active at any time within each month.</desc
-      >
+      <desc id="stripe-active-12m-desc">
+        Subscriptions active at any time within each month.
+      </desc>
 
       {#each tsActiveChart.yTicks as t, _yi (t.y)}
         <line
@@ -743,12 +744,12 @@
       aria-labelledby="stripe-cancel-12m-title stripe-cancel-12m-desc"
     >
       <title id="stripe-cancel-12m-title">Cancellations — last 12 months</title>
-      <desc id="stripe-cancel-12m-desc"
-        >Subscriptions with a cancellation recorded in each month (<code
-          >canceled_at</code
-        >, <code>ended_at</code>, or scheduled
-        <code>cancel_at</code> when cancel-at-period-end is enabled).</desc
-      >
+      <desc id="stripe-cancel-12m-desc">
+        Subscriptions with a cancellation recorded in each month (<code>
+          canceled_at
+        </code>, <code>ended_at</code>, or scheduled
+        <code>cancel_at</code> when cancel-at-period-end is enabled).
+      </desc>
 
       {#each tsCancelChart.yTicks as t, _yi (t.y)}
         <line

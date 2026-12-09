@@ -38,9 +38,9 @@
       Software (as defined below), or accessing any Property, you agree to these
       Terms. If you accept these Terms on behalf of an entity, you represent and
       warrant that you have the authority to bind that entity, and all
-      references to "you" will refer to that entity and its users. <strong
-        >If you do not agree to these Terms, do not use the Properties.</strong
-      >
+      references to "you" will refer to that entity and its users. <strong>
+        If you do not agree to these Terms, do not use the Properties.
+      </strong>
     </p>
 
     <h2>2) Definitions</h2>
@@ -376,9 +376,9 @@
     <p>
       Some Properties may include installers, scripts, or utilities that modify
       system or application settings, install dependencies, configure services,
-      or automate other setup steps (collectively, "Setup Tools"). <strong
-        >YOU USE SETUP TOOLS AT YOUR OWN SOLE RISK.</strong
-      >
+      or automate other setup steps (collectively, "Setup Tools"). <strong>
+        YOU USE SETUP TOOLS AT YOUR OWN SOLE RISK.
+      </strong>
       You are responsible for maintaining full system images and backups, ensuring
       compatibility with your security tools (for example, endpoint detection and
       response, antivirus, or firewalls), and verifying that Setup Tools are appropriate

@@ -80,9 +80,9 @@
         If it's about the template, contact Signal Lynx. If it's about a
         temporal paradox, please remain calm and wait for the enforcement team.
       </p>
-      <a href="/contact_us" class="btn btn-primary btn-gradient-electric"
-        >Open Comms</a
-      >
+      <a href="/contact_us" class="btn btn-primary btn-gradient-electric">
+        Open Comms
+      </a>
     </div>
   </div>
 </div>

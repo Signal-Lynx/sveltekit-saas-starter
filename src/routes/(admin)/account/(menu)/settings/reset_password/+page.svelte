@@ -15,6 +15,7 @@
 
 <SettingsModule
   title="Reset Password"
+  message="Use at least 15 characters for your new password."
   editable={true}
   saveButtonTitle="Set New Password"
   successTitle="Password Reset"

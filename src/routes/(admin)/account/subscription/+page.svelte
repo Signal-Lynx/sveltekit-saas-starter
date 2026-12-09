@@ -102,18 +102,18 @@
         </div>
         <div class="mt-6 flex items-center justify-center gap-3">
           <button class="btn btn-outline" on:click={retry}>Try again</button>
-          <a href="/account/billing" class="btn btn-primary"
-            >Return to Billing</a
-          >
+          <a href="/account/billing" class="btn btn-primary">
+            Return to Billing
+          </a>
         </div>
       {:else if portalUrl}
         <p class="mt-4">
           If you are not automatically redirected, please click the button
           below.
         </p>
-        <a href={portalUrl} class="btn btn-primary btn-lg mt-6"
-          >Open Billing Portal</a
-        >
+        <a href={portalUrl} class="btn btn-primary btn-lg mt-6">
+          Open Billing Portal
+        </a>
       {/if}
 
       <noscript>

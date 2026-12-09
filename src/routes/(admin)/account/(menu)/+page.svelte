@@ -56,13 +56,14 @@
       class="stroke-current shrink-0 h-6 w-6"
       fill="none"
       viewBox="0 0 24 24"
-      ><path
+    >
+      <path
         stroke-linecap="round"
         stroke-linejoin="round"
         stroke-width="2"
         d="M12 9v2m0 4h._svelte-docs_1m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-      /></svg
-    >
+      />
+    </svg>
     <div>
       <h3 class="font-bold">License Server Unavailable</h3>
       <div class="text-sm">
@@ -85,9 +86,9 @@
     </p>
   </div>
   <form method="POST" action="?/refresh">
-    <button type="submit" class="btn btn-outline btn-sm"
-      >Refresh My Licenses</button
-    >
+    <button type="submit" class="btn btn-outline btn-sm">
+      Refresh My Licenses
+    </button>
   </form>
 </div>
 
@@ -140,8 +141,9 @@
           <a
             href="/account/billing/manage"
             class="btn btn-primary btn-gradient-electric"
-            >Manage Billing & Invoices</a
           >
+            Manage Billing & Invoices
+          </a>
         </div>
       </div>
     </div>
@@ -158,8 +160,9 @@
           <a
             href="/account/downloads"
             class="btn btn-primary btn-gradient-electric"
-            >Access Your Downloads</a
           >
+            Access Your Downloads
+          </a>
         </div>
       </div>
     </div>
@@ -174,16 +177,18 @@
           Quick access to manage your profile or get support from the community.
         </p>
         <div class="card-actions justify-start mt-4 gap-4">
-          <a href="/account/settings" class="btn btn-outline"
-            >Adjust Operator Profile</a
-          >
+          <a href="/account/settings" class="btn btn-outline">
+            Adjust Operator Profile
+          </a>
           <a href="/docs" class="btn btn-outline">Read the Docs</a>
           <a
             href={SocialTelegram}
             target="_blank"
             rel="noopener noreferrer"
-            class="btn btn-outline">Join Command on Telegram</a
+            class="btn btn-outline"
           >
+            Join Command on Telegram
+          </a>
         </div>
       </div>
     </div>
@@ -203,8 +208,9 @@
         <a
           href="/account/select_plan"
           class="btn btn-primary btn-lg btn-gradient-electric"
-          >Choose Your Arsenal</a
         >
+          Choose Your Arsenal
+        </a>
       </div>
     </div>
   </div>
@@ -213,8 +219,10 @@
     <p>
       Need to adjust your basic profile or password? <a
         href="/account/settings"
-        class="link">Go to Settings</a
-      >.
+        class="link"
+      >
+        Go to Settings
+      </a>.
     </p>
   </div>
 {/if}

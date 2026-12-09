@@ -291,6 +291,8 @@ export async function lmFetch(
     body?: string | Buffer | Uint8Array
     firstTimeoutMs?: number
     retryTimeoutMs?: number
+    /** Avoid replaying a mutation after dispatch with an unknown outcome. */
+    retryMode?: "no-replay"
   },
 ): Promise<{
   ok: boolean
@@ -362,6 +364,8 @@ export async function lmFetch(
           const req = https.request(options, (res) => {
             const chunks: Buffer[] = []
             res.on("data", (c) => chunks.push(c))
+            res.on("error", reject)
+            res.on("aborted", () => reject(new Error("Incomplete LM response")))
             res.on("end", () =>
               resolve({
                 status: res.statusCode ?? 0,
@@ -382,10 +386,16 @@ export async function lmFetch(
         if (LM_DEBUG) console.log(`[LM] direct-IP ${method} ${ip} for ${host}`)
         try {
           const r = await reqViaIp(ip)
-          if (r.status >= 200 && r.status < 300)
+          if (
+            init?.retryMode === "no-replay" ||
+            (r.status >= 200 && r.status < 300)
+          )
             return makeResp(r.status, r.body)
-        } catch {
-          // try next IP
+        } catch (err) {
+          // A reset may have completed before its response was lost. Preserve
+          // the chosen direct-IP path, but never automatically replay it.
+          if (init?.retryMode === "no-replay") throw err
+          // Existing read/idempotent fallback remains unchanged.
         }
       }
     }

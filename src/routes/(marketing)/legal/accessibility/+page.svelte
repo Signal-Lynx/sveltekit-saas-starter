@@ -7,16 +7,16 @@
 
 <ContentPage title="Accessibility">
   <p>
-    We aim to conform to <strong
-      >Web Content Accessibility Guidelines (WCAG) 2.1 Level AA</strong
-    > and improve accessibility over time.
+    We aim to conform to <strong>
+      Web Content Accessibility Guidelines (WCAG) 2.1 Level AA
+    </strong> and improve accessibility over time.
   </p>
   <p>
     If you encounter an accessibility barrier, please contact us at
     {#if showContact}
-      <a href={`mailto:${SITE_CONFIG.supportEmail}`}
-        >{SITE_CONFIG.supportEmail}</a
-      >
+      <a href={`mailto:${SITE_CONFIG.supportEmail}`}>
+        {SITE_CONFIG.supportEmail}
+      </a>
     {:else}
       <button
         class="btn btn-xs btn-ghost text-primary underline decoration-dashed underline-offset-4"

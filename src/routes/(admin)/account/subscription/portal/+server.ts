@@ -2,7 +2,6 @@
 import { json, redirect } from "@sveltejs/kit"
 import type { RequestHandler } from "./$types"
 import * as env from "$app/env/private"
-import { WebsiteBaseUrl } from "../../../../../config"
 import Stripe from "stripe"
 import { STRIPE_API_VERSION } from "#lib/server/stripe-version.ts"
 import { portalIdempotencyKey } from "#lib/server/billing-idempotency.ts"
@@ -20,8 +19,7 @@ function getStripe(): Stripe {
 
 // ---------- Small helpers ----------
 function buildReturnUrl(origin: string): string {
-  const base = WebsiteBaseUrl || origin
-  return new URL("/account/billing", base).toString()
+  return new URL("/account/billing", origin).toString()
 }
 
 // Simple structured logs without changing runtime deps
@@ -95,7 +93,14 @@ export const POST: RequestHandler = async (event) => {
   const providedKey =
     request.headers.get("idempotency-key") ??
     request.headers.get("Idempotency-Key")
-  const idempotencyKey = portalIdempotencyKey(user.id, customerId, providedKey)
+  const returnUrl = buildReturnUrl(url.origin)
+  const idempotencyKey = portalIdempotencyKey(
+    user.id,
+    customerId,
+    providedKey,
+    Date.now(),
+    returnUrl,
+  )
 
   logInfo("Creating Stripe Billing Portal session", {
     ...ctx,
@@ -106,7 +111,7 @@ export const POST: RequestHandler = async (event) => {
     const portalSession = await stripe.billingPortal.sessions.create(
       {
         customer: customerId,
-        return_url: buildReturnUrl(url.origin),
+        return_url: returnUrl,
       },
       { idempotencyKey },
     )

@@ -1,3 +1,5 @@
+import { getDomainConfig } from "#lib/server/domain-config.ts"
+import { safeNext } from "#lib/server/safe-redirect.ts"
 // src/routes/(marketing)/login/sign_in/+page.server.ts
 import { fail, redirect } from "@sveltejs/kit"
 import { dev } from "$app/env"
@@ -74,7 +76,12 @@ type ActionData = {
 }
 
 export const actions: Actions = {
-  signIn: async ({ request, locals: { supabase }, url, cookies }) => {
+  signIn: async ({
+    request,
+    locals: { supabase, startWebsiteSession, endWebsiteSession },
+    url,
+    cookies,
+  }) => {
     // 1. Force-clear the claim check cookie to ensure fresh sync on login
     cookies.delete("lm_claim_check", { path: "/" })
 
@@ -88,10 +95,10 @@ export const actions: Actions = {
       return fail<ActionData>(400, { email: data.email, error: firstError })
     }
 
-    dlog("info", "start", { path: url.pathname, email: data.email ?? null })
+    dlog("info", "start", { path: url.pathname })
 
     // Sign in using Supabase password auth
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data: signedIn, error } = await supabase.auth.signInWithPassword({
       email: data.email,
       password: data.password,
     })
@@ -99,32 +106,36 @@ export const actions: Actions = {
     if (error) {
       dlog("warn", "supabase error", {
         code: error.name,
-        message: error.message,
       })
       // Preserve prior status and payload shape on auth failure
       return fail<ActionData>(401, { email: data.email, error: error.message })
     }
 
-    // Verify identity on the server (used only for dev logs)
-    const { data: after } = await supabase.auth.getUser()
+    if (!signedIn.session || !startWebsiteSession(signedIn.session)) {
+      await endWebsiteSession()
+      return fail<ActionData>(503, {
+        email: data.email,
+        error: "Sign-in is temporarily unavailable. Please try again.",
+      })
+    }
 
+    // A successful provider sign-in already returned the session. Avoid a
+    // second network lookup solely for a debug message.
     if (dev) {
       const cookieNames = cookies.getAll().map((c) => c.name)
       const supabaseCookieNames = cookieNames.filter((n) =>
         /sb-|supabase|auth/i.test(n),
       )
       dlog("info", "success", {
-        userId: after?.user?.id ?? null,
+        userId: signedIn.user?.id ?? null,
         supabaseCookieNames,
       })
     }
 
-    // Defensive next param handling (kept identical to previous logic/semantics)
-    const nextRaw = url.searchParams.get("next") || "/account"
-    const redirectTo =
-      nextRaw.startsWith("/") && !nextRaw.startsWith("//")
-        ? nextRaw
-        : "/account"
+    const redirectTo = safeNext(
+      url.searchParams.get("next"),
+      url.hostname === getDomainConfig().ADMIN_HOST ? "/admin" : "/account",
+    )
 
     throw redirect(303, redirectTo)
   },

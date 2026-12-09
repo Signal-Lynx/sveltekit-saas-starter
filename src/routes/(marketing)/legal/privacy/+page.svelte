@@ -40,9 +40,9 @@
     </li>
   </ul>
   <p>
-    <strong
-      >We do not ingest your trading strategies, positions, or account balances.</strong
-    >
+    <strong>
+      We do not ingest your trading strategies, positions, or account balances.
+    </strong>
   </p>
 
   <h2>User Secrets</h2>
@@ -73,19 +73,18 @@
   <h2>Security</h2>
   <p>
     We use administrative, technical, and organizational measures appropriate to
-    risk. <strong
-      >You are responsible for securing your devices, networks, and User
-      Secrets.</strong
-    >
+    risk. <strong>
+      You are responsible for securing your devices, networks, and User Secrets.
+    </strong>
   </p>
 
   <h2>Contact</h2>
   <p>
     For privacy-related inquiries, email:
     {#if showContact}
-      <a href={`mailto:${SITE_CONFIG.privacyEmail}`}
-        >{SITE_CONFIG.privacyEmail}</a
-      >
+      <a href={`mailto:${SITE_CONFIG.privacyEmail}`}>
+        {SITE_CONFIG.privacyEmail}
+      </a>
     {:else}
       <button
         class="btn btn-xs btn-ghost text-primary underline decoration-dashed underline-offset-4"

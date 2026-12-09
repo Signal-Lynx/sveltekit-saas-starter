@@ -149,14 +149,18 @@
       </dl>
 
       <div class="card-actions justify-start mt-2">
-        <a
-          href={`/admin/customers/${encodeURIComponent(p.id)}/billing-portal`}
-          class="btn btn-sm btn-outline"
-          aria-label="Open billing portal"
-          rel="external"
+        <form
+          method="POST"
+          action={`/admin/customers/${encodeURIComponent(p.id)}/billing-portal`}
         >
-          Open Billing Portal
-        </a>
+          <button
+            type="submit"
+            class="btn btn-sm btn-outline"
+            aria-label="Open billing portal"
+          >
+            Open Billing Portal
+          </button>
+        </form>
       </div>
     </div>
   </section>

@@ -29,6 +29,7 @@
   saveButtonTitle="Update Email"
   successTitle="Email Update Initiated"
   formTarget="/account/api?/updateEmail"
+  message="Confirm your current password. If you use social login, sign in again with that provider first."
   saveButtonClass="btn-gradient-electric"
   fields={[
     {
@@ -36,6 +37,12 @@
       label: "New Email",
       initialValue: emailInitial,
       placeholder: "Email address",
+    },
+    {
+      id: "currentPassword",
+      label: "Current Password",
+      initialValue: "",
+      inputType: "password",
     },
   ]}
 />

@@ -1,3 +1,5 @@
+import { hasAccess, mintAccess, betaScope } from "#lib/server/gate-access.ts"
+import { passphraseMatches, grantLifetime } from "#lib/server/access-grants.ts"
 // src/routes/(admin)/account/(menu)/downloads/beta/+page.server.ts (FINAL CORRECTED VERSION)
 import { fail, error } from "@sveltejs/kit"
 import type { PageServerLoad, Actions } from "./$types"
@@ -29,8 +31,12 @@ function computeStatus(
   product: BetaProductDef,
   productionEntitlements: Set<string>,
   getCookie: (name: string) => string | undefined,
+  userId: string | undefined,
 ): { status: Status; hasProductionLicense: boolean } {
-  const hasCookie = getCookie(product.cookieName) === "true"
+  const hasCookie = hasAccess(
+    getCookie(product.cookieName),
+    betaScope(product, userId),
+  )
   const requiredProdId = betaPolicy(product.id)?.productId
   const hasProductionLicense =
     !!requiredProdId &&
@@ -71,6 +77,7 @@ export const load: PageServerLoad = async (event) => {
         product,
         productionEntitlements,
         (n) => cookies.get(n),
+        event.locals.user?.id,
       )
       return { ...product, status, hasProductionLicense }
     },
@@ -120,13 +127,19 @@ export const actions: Actions = {
 
     const expectedPassphrase = env[product.envVariable as keyof typeof env]
 
-    if (expectedPassphrase && passphrase === expectedPassphrase) {
-      cookies.set(product.cookieName, "true", {
+    if (passphraseMatches(passphrase, expectedPassphrase)) {
+      const grant = mintAccess(betaScope(product, locals.user.id))
+      if (!grant)
+        return fail(503, {
+          error: "Beta access temporarily unavailable.",
+          productId,
+        })
+      cookies.set(product.cookieName, grant, {
         path: "/",
         httpOnly: true,
         secure: true,
         sameSite: "strict",
-        maxAge: 60 * 60 * 24 * 30, // Cookie is valid for 30 days
+        maxAge: grantLifetime.beta, // Cookie is valid for 30 days
       })
       return { success: true, productId }
     }
