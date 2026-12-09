@@ -33,30 +33,6 @@ jobs:
       - name: Check code format
         run: npm run format:check
 
-      # Temporary review-only diagnostic; the original check still fails.
-      - name: Capture exact formatter output for review
-        if: failure()
-        run: |
-          npm run format
-          node --input-type=module <<'NODE'
-          import { execFileSync } from "node:child_process"
-          import { readFileSync } from "node:fs"
-          import { createHash } from "node:crypto"
-          const paths = execFileSync("git", ["diff", "--name-only", "-z"], {
-            encoding: "utf8"
-          }).split("\0").filter(Boolean)
-          for (const path of paths) {
-            const content = readFileSync(path, "utf8")
-            const sha = createHash("sha256").update(content).digest("hex")
-            const total = Math.ceil(content.length / 3000)
-            for (let i = 0; i < total; i++) {
-              console.log("TEMPLATE_FORMAT " + JSON.stringify({
-                path, sha, total, i, content: content.slice(i * 3000, (i + 1) * 3000)
-              }))
-            }
-          }
-          NODE
-
   # Separate runner: dependency install and formatting never receive write scope.
   spelling:
     name: Spelling annotations

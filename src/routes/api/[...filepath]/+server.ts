@@ -61,11 +61,10 @@ export const GET: RequestHandler = async (event) => {
         return reply(503, "Beta access temporarily unavailable. Please retry.")
       betaTester = data?.is_beta_tester === true
       if (!betaTester) return reply(403, "Beta access denied.")
-      betaUnlocked =
-        hasAccess(
-          event.cookies.get(product.cookieName),
-          betaScope(product, locals.user.id),
-        )
+      betaUnlocked = hasAccess(
+        event.cookies.get(product.cookieName),
+        betaScope(product, locals.user.id),
+      )
     }
     const state = policy.productId
       ? await getUserSubscriptionState(locals.user, {

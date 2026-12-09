@@ -123,9 +123,9 @@
             <div
               class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-2"
             >
-              <span class="text-sm font-mono text-accent opacity-80"
-                >{formatDate(article.publishedAt)}</span
-              >
+              <span class="text-sm font-mono text-accent opacity-80">
+                {formatDate(article.publishedAt)}
+              </span>
 
               <div class="flex flex-wrap gap-2">
                 {#each article.tags as t}
@@ -144,8 +144,9 @@
             <div class="card-actions justify-end mt-4">
               <span
                 class="btn btn-sm btn-ghost group-hover:translate-x-1 transition-transform"
-                >Read Log →</span
               >
+                Read Log →
+              </span>
             </div>
           </div>
         </a>

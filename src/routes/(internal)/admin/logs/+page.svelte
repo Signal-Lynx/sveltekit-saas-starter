@@ -73,9 +73,9 @@
   />
   <button class="btn btn-outline" type="submit">Search</button>
   {#if data.q}
-    <a class="btn btn-outline" href="/admin/logs" aria-label="Clear search"
-      >Clear</a
-    >
+    <a class="btn btn-outline" href="/admin/logs" aria-label="Clear search">
+      Clear
+    </a>
   {/if}
 </form>
 
@@ -119,8 +119,10 @@
                 <div class="flex items-center gap-2">
                   <a
                     class="font-mono wrap-break-word link"
-                    href={qLink(e.actor)}>{e.actor}</a
+                    href={qLink(e.actor)}
                   >
+                    {e.actor}
+                  </a>
                   <button
                     type="button"
                     class="btn btn-xs btn-ghost"
@@ -137,8 +139,10 @@
                 <div class="mt-0.5 flex items-center gap-2">
                   <a
                     class="text-base-content/80 link wrap-break-word"
-                    href={qLink(e.actor_email)}>{e.actor_email}</a
+                    href={qLink(e.actor_email)}
                   >
+                    {e.actor_email}
+                  </a>
                   <button
                     type="button"
                     class="btn btn-xs btn-ghost"
@@ -160,8 +164,10 @@
                 <div class="flex items-center gap-2">
                   <a
                     class="font-mono wrap-break-word link"
-                    href={qLink(e.target)}>{e.target}</a
+                    href={qLink(e.target)}
                   >
+                    {e.target}
+                  </a>
                   <button
                     type="button"
                     class="btn btn-xs btn-ghost"
@@ -178,8 +184,10 @@
                 <div class="mt-0.5 flex items-center gap-2">
                   <a
                     class="text-base-content/80 link wrap-break-word"
-                    href={qLink(e.target_email)}>{e.target_email}</a
+                    href={qLink(e.target_email)}
                   >
+                    {e.target_email}
+                  </a>
                   <button
                     type="button"
                     class="btn btn-xs btn-ghost"

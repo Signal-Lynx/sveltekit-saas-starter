@@ -28,11 +28,10 @@ export const load: PageServerLoad = async (event) => {
     : undefined
   const status = decideDownload(policy, {
     betaTester: profile.is_beta_tester === true,
-    betaUnlocked:
-      hasAccess(
-        cookies.get(product.cookieName),
-        betaScope(product, event.locals.user?.id),
-      ),
+    betaUnlocked: hasAccess(
+      cookies.get(product.cookieName),
+      betaScope(product, event.locals.user?.id),
+    ),
     ownedProductIds: state?.ownedProductIds,
     lmError: state?.lmError,
   })

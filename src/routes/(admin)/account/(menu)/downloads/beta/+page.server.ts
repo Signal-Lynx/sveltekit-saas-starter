@@ -6,7 +6,10 @@ import type { PageServerLoad, Actions } from "./$types"
 import { betaProducts } from "#lib/data/beta_products.ts"
 import type { BetaProduct as BetaProductDef } from "#lib/data/beta_products.ts"
 import * as env from "$app/env/private"
-import { betaPolicy, hasDownloadEntitlement } from "#lib/server/customer-access.ts"
+import {
+  betaPolicy,
+  hasDownloadEntitlement,
+} from "#lib/server/customer-access.ts"
 import { supabaseAdmin } from "#lib/server/supabaseAdmin.ts"
 import { getUserSubscriptionState } from "#lib/server/subscription.ts"
 import { loadSubscriptionState } from "#lib/server/subscriptionLoader.ts"

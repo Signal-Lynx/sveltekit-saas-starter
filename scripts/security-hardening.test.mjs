@@ -909,7 +909,10 @@ test("actual sample catalog denies standalone bonus on GET and POST", async () =
       checkoutPath,
       { catalog: entries, slug: bonus.stripe_price_id },
     )
-    assert.throws(() => load(event), (e) => e.status === 400)
+    assert.throws(
+      () => load(event),
+      (e) => e.status === 400,
+    )
     await assert.rejects(actions.default(event), (e) => e.status === 400)
     assert.deepEqual(calls, [])
   }
@@ -955,7 +958,10 @@ test("template hidden products remain unavailable to standalone checkout", async
       slug: product.stripe_price_id,
     },
   )
-  assert.throws(() => load(event), (e) => e.status === 400)
+  assert.throws(
+    () => load(event),
+    (e) => e.status === 400,
+  )
   await assert.rejects(actions.default(event), (e) => e.status === 400)
   assert.deepEqual(calls, [])
 })

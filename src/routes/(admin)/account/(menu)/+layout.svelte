@@ -47,8 +47,10 @@
         <a
           class="btn btn-ghost normal-case text-xl"
           href={HOME_HREF}
-          data-sveltekit-reload>{WebsiteName}</a
+          data-sveltekit-reload
         >
+          {WebsiteName}
+        </a>
       </div>
       <div class="flex-none">
         <div class="dropdown dropdown-end">
@@ -95,14 +97,16 @@
         <div
           class="normal-case menu-title text-xl font-bold text-primary flex flex-row items-center"
         >
-          <a href={HOME_HREF} class="grow" data-sveltekit-reload
-            >{WebsiteName}</a
-          >
+          <a href={HOME_HREF} class="grow" data-sveltekit-reload>
+            {WebsiteName}
+          </a>
           <label
             for="admin-drawer"
             class="lg:hidden ml-3"
-            aria-label="Close menu">✕</label
+            aria-label="Close menu"
           >
+            ✕
+          </label>
         </div>
       </li>
 
@@ -251,9 +255,9 @@
 
       <li class="mt-auto">
         <form method="POST" action="/account/sign_out">
-          <button type="submit" class="w-full text-left text-base"
-            >Sign Out</button
-          >
+          <button type="submit" class="w-full text-left text-base">
+            Sign Out
+          </button>
         </form>
       </li>
     </nav>

@@ -253,13 +253,14 @@
         fill="none"
         viewBox="0 0 24 24"
         class="stroke-secondary shrink-0 w-6 h-6"
-        ><path
+      >
+        <path
           stroke-linecap="round"
           stroke-linejoin="round"
           stroke-width="2"
           d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-        ></path></svg
-      >
+        ></path>
+      </svg>
       <div>
         <h3 class="font-bold text-white">Using this Template?</h3>
         <div class="text-sm text-base-content">
@@ -268,8 +269,10 @@
           <a
             href="https://signallynx.com"
             target="_blank"
-            class="link link-primary font-bold">Signal Lynx</a
-          > directly.
+            class="link link-primary font-bold"
+          >
+            Signal Lynx
+          </a> directly.
         </div>
       </div>
     </div>
@@ -357,8 +360,10 @@
                       <span
                         id={`${field.id}-error`}
                         class="text-error"
-                        aria-live="polite">{errors[field.id]}</span
+                        aria-live="polite"
                       >
+                        {errors[field.id]}
+                      </span>
                     {/if}
                   </label>
 
