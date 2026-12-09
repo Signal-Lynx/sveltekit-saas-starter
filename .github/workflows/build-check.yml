@@ -23,6 +23,8 @@ jobs:
       PRIVATE_STRIPE_API_KEY: "sk_test_1234567890abcdef"
       PRIVATE_SUPABASE_SERVICE_ROLE: "fake_service_role_for_ci"
       PRIVATE_SITE_ACCESS_PASSWORD: "ci_access_password"
+      # Fixed synthetic signing key; CI only, never use for a deployed website.
+      PRIVATE_ACCESS_GRANT_KEY: "abababababababababababababababababababababababababababababababab"
       # Optional: if your code references this (safe if missing, but harmless to include)
       PRIVATE_LICENSE_MANAGER_URL: "https://mock-lm.example.com"
       PRIVATE_LICENSE_MANAGER_API_KEY: "mock_api_key_for_build_checks_1234567890"

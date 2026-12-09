@@ -1,3 +1,9 @@
+import {
+  formString,
+  passwordProblem,
+  recentMethod,
+} from "#lib/server/account-security.ts"
+import { verifyCurrentPassword } from "#lib/server/password-proof.ts"
 // src/routes/(admin)/account/api/+page.server.ts
 import { fail, redirect } from "@sveltejs/kit"
 import type { Actions } from "./$types"
@@ -81,25 +87,6 @@ function normalizeWebsite(raw: string): string {
   return `https://${val}`
 }
 
-// --- Helpers from original file, restored for parity ---
-const commonPw = new Set([
-  "password",
-  "123456",
-  "123456789",
-  "qwerty",
-  "12345678",
-  "111111",
-  "123123",
-  "abc123",
-  "password1",
-  "letmein",
-  "admin",
-])
-const looksBreachedy = (s: string) =>
-  /\b(password|qwerty|admin|letmein)\b/i.test(s)
-const strongEnough = (s: string) =>
-  /[a-z]/.test(s) && /[A-Z]/.test(s) && /[0-9]/.test(s)
-
 // ------------------------------------------------------------------------------------
 // ACTIONS
 // ------------------------------------------------------------------------------------
@@ -140,20 +127,17 @@ export const actions: Actions = {
   },
 
   // --- ACTION: updateEmail (Unchanged IO) ---
-  updateEmail: async ({ request, locals: { supabase, user } }) => {
+  updateEmail: async ({
+    request,
+    locals: { supabase, user, safeGetSession },
+  }) => {
     if (!user) {
       throw redirect(303, "/login")
     }
 
-    // Empty try/catch retained for compatibility with original file.
-    try {
-      // Intentionally empty
-    } catch {
-      // Hooks define safeGetSession() in this codebase; if missing we continue for compatibility.
-    }
-
     const formData = await request.formData()
-    const email = (formData.get("email") as string | null)?.trim() ?? ""
+    const email = formString(formData, "email").trim()
+    const currentPassword = formString(formData, "currentPassword")
 
     const isEmail = (v: string) => EMAIL_RE.test(v ?? "")
     if (!isEmail(email)) {
@@ -163,6 +147,21 @@ export const actions: Actions = {
         email,
       })
     }
+
+    const session = await safeGetSession()
+    const sameUser = session.user?.id === user.id
+    const proof =
+      sameUser &&
+      (currentPassword
+        ? await verifyCurrentPassword(user, currentPassword)
+        : recentMethod(session.amr, "oauth", 300))
+    if (!proof)
+      return fail(403, {
+        errorMessage:
+          "Confirm your current password, or sign in again with your social provider before changing email.",
+        errorFields: ["currentPassword"],
+        email,
+      })
 
     const COOLDOWN_MS = 10 * 60 * 1000
     let canEnforceCooldown = true
@@ -199,7 +198,6 @@ export const actions: Actions = {
       })
     }
 
-    // Explicitly redirect to the callback handler so the token is exchanged properly
     const { error: supaErr } = await supabase.auth.updateUser(
       { email },
       {
@@ -207,7 +205,7 @@ export const actions: Actions = {
       },
     )
     if (supaErr) {
-      console.error("auth.updateUser(email) failed:", supaErr)
+      console.warn("[account] email update failed")
       return fail(500, {
         errorMessage:
           "We couldn't start the email change. Please try again shortly.",
@@ -241,118 +239,43 @@ export const actions: Actions = {
     }
 
     const formData = await request.formData()
-    const newPassword1 = (formData.get("newPassword1") as string) ?? ""
-    const newPassword2 = (formData.get("newPassword2") as string) ?? ""
-    const currentPassword = (formData.get("currentPassword") as string) ?? ""
+    const newPassword1 = formString(formData, "newPassword1")
+    const newPassword2 = formString(formData, "newPassword2")
+    const currentPassword = formString(formData, "currentPassword")
+    const isRecoverySession =
+      !currentPassword && recentMethod(amr, "recovery", 900)
 
-    type AmrRecoveryEntry = { method: string; timestamp: number }
-
-    const recoveryAmr = amr?.find(
-      (x): x is AmrRecoveryEntry =>
-        typeof x === "object" &&
-        x !== null &&
-        (x as any).method === "recovery" &&
-        typeof (x as any).timestamp === "number",
-    )
-
-    const isRecoverySession = !!recoveryAmr && !currentPassword
-
-    if (isRecoverySession && recoveryAmr) {
-      const timeSinceLogin = Date.now() - recoveryAmr.timestamp * 1000
-      if (timeSinceLogin > 1000 * 60 * 15) {
-        return fail(400, {
-          errorMessage:
-            'Recovery code expired. Please log out, then use "Forgot Password" on the sign in page to reset your password. Codes are valid for 15 minutes.',
-          errorFields: [],
-          newPassword1,
-          newPassword2,
-          currentPassword: "",
-        })
-      }
-    }
-
+    const problem = passwordProblem(newPassword1)
+    if (problem)
+      return fail(400, { errorMessage: problem, errorFields: ["newPassword1"] })
+    if (newPassword1 !== newPassword2)
+      return fail(400, {
+        errorMessage: "The passwords don't match",
+        errorFields: ["newPassword1", "newPassword2"],
+      })
+    if (!currentPassword && !isRecoverySession)
+      return fail(400, {
+        errorMessage:
+          "Confirm your current password or request a new password recovery email. Recovery codes are valid for 15 minutes.",
+        errorFields: ["currentPassword"],
+      })
     if (
-      commonPw.has(newPassword1.toLowerCase()) ||
-      looksBreachedy(newPassword1)
+      !isRecoverySession &&
+      !(await verifyCurrentPassword(user, currentPassword))
     ) {
-      return fail(400, {
-        errorMessage: "Please choose a stronger password.",
-        errorFields: ["newPassword1"],
-        newPassword1,
-        newPassword2,
-        currentPassword,
+      return fail(403, {
+        errorMessage: "Current password could not be verified. Please retry.",
+        errorFields: ["currentPassword"],
       })
-    }
-
-    if (!strongEnough(newPassword1)) {
-      return fail(400, {
-        errorMessage: "Password must include upper, lower, and numbers.",
-        errorFields: ["newPassword1"],
-        newPassword1,
-        newPassword2,
-        currentPassword,
-      })
-    }
-
-    let validationError: string | undefined
-    const errorFields: string[] = []
-
-    if (!newPassword1) {
-      validationError = "You must type a new password"
-      errorFields.push("newPassword1")
-    }
-    if (!newPassword2) {
-      validationError = "You must type the new password twice"
-      errorFields.push("newPassword2")
-    }
-    if (newPassword1.length < 6) {
-      validationError = "The new password must be at least 6 characters long"
-      errorFields.push("newPassword1")
-    }
-    if (newPassword1.length > 72) {
-      validationError = "The new password can be at most 72 characters long"
-      errorFields.push("newPassword1")
-    }
-    if (newPassword1 !== newPassword2) {
-      validationError = "The passwords don't match"
-      errorFields.push("newPassword1", "newPassword2")
-    }
-    if (!currentPassword && !isRecoverySession) {
-      validationError =
-        "You must include your current password. If you forgot it, sign out then use 'forgot password' on the sign in page."
-      errorFields.push("currentPassword")
-    }
-
-    if (validationError) {
-      return fail(400, {
-        errorMessage: validationError,
-        errorFields: [...new Set(errorFields)],
-        newPassword1,
-        newPassword2,
-        currentPassword,
-      })
-    }
-
-    if (!isRecoverySession) {
-      const { error: pwCheckErr } = await supabase.auth.signInWithPassword({
-        email: user?.email || "",
-        password: currentPassword,
-      })
-      if (pwCheckErr) {
-        throw redirect(303, "/login/current_password_error")
-      }
     }
 
     const { error: updateErr } = await supabase.auth.updateUser({
       password: newPassword1,
     })
     if (updateErr) {
-      console.error("Error updating password", updateErr)
+      console.warn("[account] password update failed")
       return fail(500, {
         errorMessage: "Unknown error. If this persists please contact us.",
-        newPassword1,
-        newPassword2,
-        currentPassword,
       })
     }
 
@@ -366,31 +289,28 @@ export const actions: Actions = {
     }
 
     const formData = await request.formData()
-    const currentPassword = (formData.get("currentPassword") as string) ?? ""
+    const currentPassword = formString(formData, "currentPassword")
 
     if (!currentPassword) {
       return fail(400, {
         errorMessage:
           "You must provide your current password to delete your account. If you forgot it, sign out then use 'forgot password' on the sign in page.",
         errorFields: ["currentPassword"],
-        currentPassword,
       })
     }
 
-    const { error: pwError } = await supabase.auth.signInWithPassword({
-      email: user?.email || "",
-      password: currentPassword,
-    })
-    if (pwError) {
-      throw redirect(303, "/login/current_password_error")
+    if (!(await verifyCurrentPassword(user, currentPassword))) {
+      return fail(403, {
+        errorMessage: "Current password could not be verified. Please retry.",
+        errorFields: ["currentPassword"],
+      })
     }
 
     const { error } = await supabaseAdmin.auth.admin.deleteUser(user.id, false)
     if (error) {
-      console.error("Error deleting user", error)
+      console.warn("[account] user deletion failed")
       return fail(500, {
         errorMessage: "Unknown error. If this persists please contact us.",
-        currentPassword,
       })
     }
 
@@ -427,22 +347,12 @@ export const actions: Actions = {
     } = validateForm(formData, updateProfileSchema)
     let isValid = initialIsValid
 
-    // 3) Specific, helpful required field messages
+    // 3) Specific, helpful required field messages (restored)
     if (!data.fullName) errors.fullName = "Name is required"
 
     // REMOVED: companyName and website required checks.
 
     // Normalize website and re-validate ONLY if provided
-    if (data.website) {
-      data.website = normalizeWebsite(data.website)
-      if (!URL_RE.test(data.website.trim())) {
-        errors.website = "Please enter a valid website."
-      } else {
-        delete errors.website // ensure we don't keep a stale error
-      }
-    }
-
-    // Normalize website and re-validate
     if (data.website) {
       data.website = normalizeWebsite(data.website)
       if (!URL_RE.test(data.website.trim())) {

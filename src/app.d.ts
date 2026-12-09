@@ -43,9 +43,13 @@ declare global {
       supabase: SupabaseServerClient
       safeGetSession: () => Promise<SafeSession>
       session: Session | null
+      startWebsiteSession: (session: Session) => boolean
+      endWebsiteSession: () => Promise<void>
       user: AppUser | null
       /** Email confirmed by the authoritative Supabase getUser response. */
       verifiedClaimEmail?: string
+      /** Auth cookies issued/cleared during this request; never shared-cache it. */
+      authCookiesChanged?: boolean
       manualRecoveryAttempted?: boolean
       /** Verified role for this request only; never derived from browser data. */
       adminActor?: { id: string; email: string }

@@ -1,13 +1,12 @@
 <!-- src/routes/(admin)/account/(menu)/+layout.svelte -->
 <script lang="ts">
-  import { dev } from "$app/env"
   import { setContext } from "svelte"
   import { writable, type Writable } from "svelte/store"
-  import { WebsiteName, WebsiteBaseUrl } from "../../../../config"
+  import { WebsiteName } from "../../../../config"
   import type { Snippet } from "svelte"
 
-  // Use canonical base URL in prod, but keep "/" in dev/preview/local
-  const HOME_HREF = dev ? "/" : WebsiteBaseUrl
+  // Stay on the active origin; login cookies are intentionally host-only.
+  const HOME_HREF = "/"
 
   interface Props {
     children?: Snippet

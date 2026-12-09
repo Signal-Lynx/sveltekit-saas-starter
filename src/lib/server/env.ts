@@ -61,6 +61,7 @@ const EnvSchema = z.object({
   // --- NEW: License Manager configuration ---
   PRIVATE_LICENSE_MANAGER_URL: z.string().url().min(1),
   PRIVATE_LICENSE_MANAGER_API_KEY: z.string().min(32),
+  PRIVATE_WEBSITE_ERROR_API_KEY: emptyToUndefined(z.string().min(1)),
 })
 
 // Capture raw values from either source (static first, dynamic fallback)
@@ -82,6 +83,7 @@ const RAW_ENV = {
   // --- NEW: License Manager configuration ---
   PRIVATE_LICENSE_MANAGER_URL: get("PRIVATE_LICENSE_MANAGER_URL"),
   PRIVATE_LICENSE_MANAGER_API_KEY: get("PRIVATE_LICENSE_MANAGER_API_KEY"),
+  PRIVATE_WEBSITE_ERROR_API_KEY: get("PRIVATE_WEBSITE_ERROR_API_KEY"),
 } as const
 
 // Validate with dev-friendly coercions for optional fields
@@ -103,6 +105,7 @@ const parsed = EnvSchema.safeParse({
   // NEW
   PRIVATE_LICENSE_MANAGER_URL: RAW_ENV.PRIVATE_LICENSE_MANAGER_URL,
   PRIVATE_LICENSE_MANAGER_API_KEY: RAW_ENV.PRIVATE_LICENSE_MANAGER_API_KEY,
+  PRIVATE_WEBSITE_ERROR_API_KEY: RAW_ENV.PRIVATE_WEBSITE_ERROR_API_KEY,
 })
 
 if (!parsed.success && !building) {
@@ -136,7 +139,8 @@ if (!parsed.success && !building) {
       ),
       PRIVATE_LM_API_URL: mask(RAW_ENV.PRIVATE_LICENSE_MANAGER_URL),
       PRIVATE_WEBSITE_ERROR_API_KEY: mask(
-        RAW_ENV.PRIVATE_LICENSE_MANAGER_API_KEY,
+        RAW_ENV.PRIVATE_WEBSITE_ERROR_API_KEY?.trim() ||
+          RAW_ENV.PRIVATE_LICENSE_MANAGER_API_KEY,
       ),
     }
     console.warn("[env] Invalid configuration (dev only warning):", details)
@@ -172,5 +176,7 @@ export const env = {
 
   // Also export aliases requested in patch notes:
   PRIVATE_LM_API_URL: RAW_ENV.PRIVATE_LICENSE_MANAGER_URL!,
-  PRIVATE_WEBSITE_ERROR_API_KEY: RAW_ENV.PRIVATE_LICENSE_MANAGER_API_KEY!,
+  PRIVATE_WEBSITE_ERROR_API_KEY:
+    RAW_ENV.PRIVATE_WEBSITE_ERROR_API_KEY?.trim() ||
+    RAW_ENV.PRIVATE_LICENSE_MANAGER_API_KEY!,
 }

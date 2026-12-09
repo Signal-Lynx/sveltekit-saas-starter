@@ -213,9 +213,9 @@
 
       <div class="text-xs text-base-content/60 mt-6 text-center">
         <p>Logged in as: {user?.email}</p>
-        <a class="link link-hover" href="/account/sign_out"
-          >Not you? Sign out.</a
-        >
+        <form method="POST" action="/account/sign_out">
+          <button class="link link-hover" type="submit">Not you? Sign out.</button>
+        </form>
       </div>
     </div>
   </div>

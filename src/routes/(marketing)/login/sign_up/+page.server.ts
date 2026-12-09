@@ -1,17 +1,8 @@
+import { formString, passwordProblem } from "#lib/server/account-security.ts"
 // src/routes/(marketing)/login/sign_up/+page.server.ts
 import { fail } from "@sveltejs/kit"
 import type { Actions } from "./$types"
 import { verifyTurnstile } from "#lib/server/turnstile.ts"
-
-// --- Validation Schema (remains the same) ---
-
-type ValidationRule = {
-  required?: boolean
-  min?: number
-  type?: "email"
-}
-
-type Schema = Record<string, ValidationRule>
 
 // --- Email helpers (same shape used in forgot_password) ---
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -19,51 +10,16 @@ function normalizeEmail(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase()
 }
 
-function _validateForm(formData: FormData, schema: Schema) {
-  const errors: { [key: string]: string } = {}
-  const data: { [key: string]: string } = {}
-
-  for (const field in schema) {
-    const raw = formData.get(field)?.toString()
-    const value = field === "email" ? normalizeEmail(raw) : (raw ?? "").trim()
-    data[field] = value
-    const rules = schema[field]
-
-    if (rules.required && !value) {
-      if (field === "terms") {
-        errors[field] = "You must agree to the Terms of Service."
-      } else {
-        errors[field] = "This field is required."
-      }
-      continue
-    }
-
-    if (value) {
-      if (rules.min && value.length < rules.min) {
-        errors[field] = `Password must be at least ${rules.min} characters.`
-      }
-      if (rules.type === "email" && !EMAIL_RE.test(value)) {
-        errors[field] = "Please enter a valid email address."
-      }
-    }
-  }
-
-  return { errors, data, isValid: Object.keys(errors).length === 0 }
-}
-
-const _signUpSchema: Schema = {
-  email: { required: true, type: "email" },
-  password: { required: true, min: 6 },
-  terms: { required: true },
-}
-
 // --- Corrected Actions ---
 export const actions: Actions = {
-  signUp: async ({ request, locals: { supabase } }) => {
+  signUp: async ({
+    request,
+    locals: { supabase, startWebsiteSession, endWebsiteSession },
+  }) => {
     const t0 = Date.now()
 
     // --- CAPTCHA: verify BEFORE reading formData to avoid reusing the body
-    const v = await verifyTurnstile(request)
+    const v = await verifyTurnstile(request, "signup")
     console.info("[signup] captcha verify:", {
       ok: v.ok,
       ms: Date.now() - t0,
@@ -78,7 +34,7 @@ export const actions: Actions = {
 
     const formData = await request.formData()
     const email = normalizeEmail(formData.get("email")?.toString())
-    const password = (formData.get("password")?.toString() ?? "").trim()
+    const password = formString(formData, "password")
     const termsChecked = (formData.get("terms")?.toString() ?? "") === "on"
 
     // --- basic validation (unchanged behavior)
@@ -88,12 +44,8 @@ export const actions: Actions = {
     if (!EMAIL_RE.test(email)) {
       return fail(400, { email, error: "Please enter a valid email address." })
     }
-    if (!password || password.length < 6) {
-      return fail(400, {
-        email,
-        error: "Password must be at least 6 characters.",
-      })
-    }
+    const problem = passwordProblem(password)
+    if (problem) return fail(400, { email, error: problem })
     if (!termsChecked) {
       return fail(400, {
         email,
@@ -101,35 +53,33 @@ export const actions: Actions = {
       })
     }
 
-    const { data: signUpData, error: signUpError } = await supabase.auth.signUp(
-      {
-        email,
-        password,
-        options: {
-          // Redirect through the existing Supabase callback that exchanges the code,
-          // then send the user to /account
-          emailRedirectTo: new URL(
-            "/auth/callback?next=/account",
-            request.url,
-          ).toString(),
-        },
+    const { data: signedUp, error: signUpError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        // Redirect through the existing Supabase callback that exchanges the code,
+        // then send the user to /account
+        emailRedirectTo: new URL(
+          "/auth/callback?next=/account",
+          request.url,
+        ).toString(),
       },
-    )
+    })
 
     if (signUpError) {
       console.error("[signup] supabase.auth.signUp error:", {
-        message: signUpError.message,
         status: (signUpError as any)?.status,
         name: signUpError.name,
       })
       if (signUpError.message?.toLowerCase().includes("already registered")) {
-        return fail(400, {
-          email,
-          error: "This email is already registered. Please sign in.",
-        })
+        // Match the normal signup response; do not disclose account existence.
+        return { success: true, email }
       }
       if (signUpError.message?.toLowerCase().includes("password")) {
-        return fail(400, { email, error: signUpError.message })
+        return fail(400, {
+          email,
+          error: "Password does not meet security requirements.",
+        })
       }
       return fail(400, {
         email,
@@ -137,9 +87,18 @@ export const actions: Actions = {
       })
     }
 
+    // Production requires email confirmation. Also handle an immediate
+    // session in a local provider configured without confirmation.
+    if (signedUp.session && !startWebsiteSession(signedUp.session)) {
+      await endWebsiteSession()
+      return fail(503, {
+        email,
+        error:
+          "Account created; sign-in is temporarily unavailable. Please try again.",
+      })
+    }
+
     console.info("[signup] success:", {
-      email,
-      userId: signUpData?.user?.id,
       ms: Date.now() - t0,
     })
     return { success: true, email }

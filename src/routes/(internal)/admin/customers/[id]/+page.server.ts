@@ -92,7 +92,7 @@ export const actions: Actions = {
     goCustomer(userId)
   },
 
-  // (B) Billing portal — handled by GET route /billing-portal now (no action needed)
+  // (B) Billing portal — handled by POST route /billing-portal now (no action needed)
 
   // (C) Cancel / pause / resume
   cancel_now: async ({ locals, params }) => {

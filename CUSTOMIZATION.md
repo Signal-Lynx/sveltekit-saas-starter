@@ -193,15 +193,14 @@ If you want to rename admin navigation labels, search the `(internal)/admin` rou
 
 ## 9) Access gates (setup and beta flows)
 
-This template supports “access gate” passwords for controlled launches.
+This template supports “access gate” passwords for controlled launches. Configure the private random `PRIVATE_ACCESS_GRANT_KEY` as described in the README before testing authentication. Access tokens are issued automatically by the website.
 
 Env vars (set to enable, blank to disable):
 
 - `PRIVATE_SITE_ACCESS_PASSWORD`
 - `PRIVATE_BETA_PURCHASE_PASSWORD`
-- `PRIVATE_BETA_PASSPHRASE_SignalShield_Beta`
-- `PRIVATE_BETA_PASSPHRASE_LynxRelay_Beta`
-- `PRIVATE_BETA_PASSPHRASE_KeyCommander_Beta`
+- `PRIVATE_BETA_PASSPHRASE_Hoverboard_Beta`
+- `PRIVATE_BETA_PASSPHRASE_TimelineC_Beta`
 
 The access page routes are:
 

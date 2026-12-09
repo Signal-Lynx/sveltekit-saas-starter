@@ -154,7 +154,7 @@ function validateForm(formData: FormData): {
 export const actions: Actions = {
   submitContactUs: async ({ request, getClientAddress }) => {
     // CAPTCHA Gate
-    const captcha = await verifyTurnstile(request)
+    const captcha = await verifyTurnstile(request, "contact")
     if (!captcha.ok) {
       // Return a general error to avoid leaking specifics
       return fail(400, { errors: { _: captcha.reason } })

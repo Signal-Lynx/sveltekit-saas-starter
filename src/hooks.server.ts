@@ -1,10 +1,20 @@
-// FILE: src/hooks.server.ts (Template File - COMPLETE REPLACEMENT)
+import { getDomainConfig } from "#lib/server/domain-config.ts"
+import { hasAccess, siteScope } from "#lib/server/gate-access.ts"
+// FILE: src/hooks.server.ts (COMPLETE REPLACEMENT)
 import * as env from "$app/env/private"
-import * as publicEnv from "$app/env/public"
 import { building, dev } from "$app/env"
 import { createServerClient } from "@supabase/ssr"
 import type { Handle, HandleServerError } from "@sveltejs/kit/hooks"
 import type { SerializeOptions } from "cookie"
+import { stringify } from "devalue"
+import {
+  activityValid,
+  countsAsActivity,
+  isAuthSessionCookie,
+  issueActivity,
+  websiteCookieNames,
+  websiteIdentity,
+} from "#lib/server/website-session.ts"
 import { sequence } from "@sveltejs/kit/hooks"
 import { withContext } from "#lib/server/logger.ts"
 import type { Database } from "#lib/types/database.ts"
@@ -30,39 +40,9 @@ import {
   rateLimitResponse,
 } from "#lib/server/request-rate-limit.ts"
 
-// --- DYNAMIC DOMAIN CONFIGURATION -----------------------------------
-// Automatically derives 'admin.' and root domains from your PUBLIC_WEBSITE_BASE_URL
-// Example: If base URL is "https://www.example.com"
-// MAIN_HOST = "www.example.com"
-// ADMIN_HOST = "admin.example.com"
-// ROOT_DOMAIN_COOKIE = ".example.com"
-
-const getDomainConfig = () => {
-  const baseUrl = publicEnv.PUBLIC_WEBSITE_BASE_URL || "http://localhost:5173"
-
-  let hostname = "localhost"
-  try {
-    hostname = new URL(baseUrl).hostname
-  } catch {
-    // Fallback if env var is malformed
-  }
-
-  // Strip 'www.' to get the root domain
-  const rootDomain = hostname.startsWith("www.") ? hostname.slice(4) : hostname
-
-  return {
-    MAIN_HOST: hostname,
-    ADMIN_HOST: `admin.${rootDomain}`,
-    ROOT_DOMAIN_COOKIE: `.${rootDomain}`,
-  }
-}
-
+// Derive the customer/admin split from the configured template domain.
 const { MAIN_HOST, ADMIN_HOST, ROOT_DOMAIN_COOKIE } = getDomainConfig()
-
-const ROOT_DOMAIN = ROOT_DOMAIN_COOKIE.startsWith(".")
-  ? ROOT_DOMAIN_COOKIE.slice(1)
-  : ROOT_DOMAIN_COOKIE
-// --------------------------------------------------------------------
+const ROOT_DOMAIN = ROOT_DOMAIN_COOKIE.slice(1)
 
 // ERROR TEST FUNCTION
 const forceErrorForTest: Handle = async ({ event, resolve }) => {
@@ -172,12 +152,10 @@ const junkFilter: Handle = async ({ event, resolve }) => {
 }
 
 // -------------------------------
-// Admin Domain Guard (The Split)
+// Admin Domain Guard
 // -------------------------------
 const adminDomainGuard: Handle = async ({ event, resolve }) => {
-  // Skip logic if:
-  // 1. Dev mode
-  // 2. Building
+  // Skip only in dev/build (prod rules should apply everywhere else)
   if (dev || building) {
     return resolve(event)
   }
@@ -213,13 +191,26 @@ const adminDomainGuard: Handle = async ({ event, resolve }) => {
     })
   }
 
+  // New sessions are host-only. Customer signup/recovery must start on the
+  // customer host so the PKCE verifier and reset page share an origin. Never
+  // forward a POST body across origins; a stale form can restart there.
+  if (
+    host === ADMIN_HOST &&
+    (path === "/login/sign_up" || path === "/login/forgot_password")
+  ) {
+    throw redirect(303, `https://${MAIN_HOST}${path}`, {
+      external: [`https://${MAIN_HOST}`],
+    })
+  }
+
   // Login/auth plumbing is permitted on the admin host.
-  // This avoids an unnecessary bounce to www during auth flows.
   const isAuthFlowPath =
-    path.startsWith("/login") || path.startsWith("/auth/") || path === "/access"
+    path.startsWith("/login") ||
+    path.startsWith("/auth/") ||
+    path === "/access" ||
+    path === "/account/sign_out"
 
   // 2. Force non-admin traffic OFF the admin subdomain
-  // Exception: auth flow paths may stay on admin host.
   if (!isAdminTraffic && !isAuthFlowPath && host === ADMIN_HOST) {
     const url = new URL(event.url)
     url.hostname = MAIN_HOST
@@ -274,9 +265,20 @@ const requestContext: Handle = async ({ event, resolve }) => {
 const securityHeaders: Handle = async ({ event, resolve }) => {
   const response = await resolve(event)
 
+  const path = event.url.pathname
+  const authFlow =
+    path === "/access" ||
+    path === "/login" ||
+    path.startsWith("/login/") ||
+    path.startsWith("/auth/")
   if (
-    event.url.pathname.startsWith("/account") ||
-    adminSurface(event.url.pathname, event.route.id)
+    event.locals.user ||
+    event.locals.authCookiesChanged ||
+    response.headers.has("set-cookie") ||
+    authFlow ||
+    env.PRIVATE_SITE_ACCESS_PASSWORD ||
+    path.startsWith("/account") ||
+    adminSurface(path, event.route.id)
   ) {
     response.headers.set("Cache-Control", "no-store, private")
   }
@@ -286,9 +288,10 @@ const securityHeaders: Handle = async ({ event, resolve }) => {
   const supabaseOrigin = safeOrigin(env.PRIVATE_SUPABASE_URL!)
   const lmOrigin = safeOrigin(env.PRIVATE_LICENSE_MANAGER_URL!)
 
-  // Allow unsafe-eval on the main site (GTM often needs it),
-  // but keep admin strict.
   const host = event.url.hostname
+
+  // Allow unsafe-eval on the public site (GTM often needs it),
+  // but keep admin strict.
   const allowUnsafeEval = isDev || host !== ADMIN_HOST
 
   const scriptSrc = [
@@ -337,7 +340,9 @@ const securityHeaders: Handle = async ({ event, resolve }) => {
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    // Document CSP survives client-side navigation. Allow only the exact
+    // Stripe origins used by explicit POST checkout/portal actions.
+    "form-action 'self' https://checkout.stripe.com https://billing.stripe.com",
     ...(isDev ? [] : ["upgrade-insecure-requests"]),
   ]
 
@@ -354,6 +359,13 @@ const securityHeaders: Handle = async ({ event, resolve }) => {
   }
 
   response.headers.set("Content-Security-Policy", csp)
+  // Observe removal of general eval first; do not break existing hydration or integrations.
+  if (!isDev && allowUnsafeEval) {
+    response.headers.set(
+      "Content-Security-Policy-Report-Only",
+      csp.replace(" 'unsafe-eval'", ""),
+    )
+  }
 
   if (!isDev && event.url.protocol === "https:") {
     response.headers.set(
@@ -362,10 +374,15 @@ const securityHeaders: Handle = async ({ event, resolve }) => {
     )
   }
 
+  // Do not send sensitive URL paths or queries, but preserve Origin on
+  // same-origin HTML form POSTs (no-referrer can make Origin null).
   response.headers.set(
     "Referrer-Policy",
-    event.url.pathname === "/account/purchase-success"
-      ? "no-referrer"
+    authFlow ||
+      path.startsWith("/account/subscribe/") ||
+      path.startsWith("/account/billing") ||
+      path === "/account/purchase-success"
+      ? "strict-origin"
       : "strict-origin-when-cross-origin",
   )
   response.headers.set("X-Content-Type-Options", "nosniff")
@@ -384,159 +401,218 @@ const securityHeaders: Handle = async ({ event, resolve }) => {
 // 3) Supabase (authoritative user via getUser, no eager session)
 // -------------------------------
 const supabase: Handle = async ({ event, resolve }) => {
-  // Quiet auth pre-log unless explicitly enabled
-  if (
-    dev &&
-    env.PRIVATE_DEBUG_AUTH === "1" &&
-    event.url.pathname !== "/flutter_service_worker.js"
-  ) {
-    const names = event.cookies.getAll().map((c) => c.name)
-    const supaCookies = names.filter((n) => /sb-|supabase|auth/i.test(n))
-    console.debug("[auth:pre]", {
-      path: event.url.pathname,
-      supabaseCookieNames: supaCookies,
-      count: supaCookies.length,
-    })
+  const host = event.url.hostname
+  const secure = event.url.protocol === "https:"
+  const names = websiteCookieNames(secure)
+  const options = {
+    path: "/",
+    secure,
+    httpOnly: true,
+    sameSite: "lax" as const,
+  }
+  const key = env.PRIVATE_ACCESS_GRANT_KEY
+  const admin =
+    host === ADMIN_HOST ||
+    (dev && !!adminSurface(event.url.pathname, event.route.id))
+
+  // The versioned storage name prevents legacy parent-domain cookies from
+  // being interpreted as the new host-only session. Remove only this project's
+  // legacy cookies; an outstanding old PKCE link may need to be requested again.
+  const legacy = `sb-${new URL(env.PRIVATE_SUPABASE_URL!).hostname.split(".")[0]}-auth-token`
+  for (const { name } of event.cookies.getAll()) {
+    if (
+      isAuthSessionCookie(name, legacy) ||
+      isAuthSessionCookie(name, `${legacy}-code-verifier`)
+    ) {
+      event.locals.authCookiesChanged = true
+      event.cookies.delete(name, options)
+      if (host === ROOT_DOMAIN || host.endsWith(`.${ROOT_DOMAIN}`)) {
+        event.cookies.delete(name, { ...options, domain: ROOT_DOMAIN_COOKIE })
+      }
+    }
   }
 
-  // IMPORTANT: this uses the SSR cookie API for your installed @supabase/ssr version (getAll/setAll)
-  event.locals.supabase = createServerClient<Database>(
-    env.PRIVATE_SUPABASE_URL!,
-    env.PRIVATE_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll: () => event.cookies.getAll(),
-        setAll: (
-          cookiesToSet: Array<{
-            name: string
-            value: string
-            options: SerializeOptions
-          }>,
-        ) => {
-          const host = event.url.hostname
-          const sharedDomain =
-            !dev &&
-            !building &&
-            !host.endsWith(".vercel.app") &&
-            (host === ROOT_DOMAIN || host.endsWith(`.${ROOT_DOMAIN}`))
-              ? ROOT_DOMAIN_COOKIE
-              : undefined
-
-          cookiesToSet.forEach(({ name, value, options }) => {
-            // Hygiene: clear existing cookies to avoid duplicate-cookie ambiguity.
-            // 1) Clear host-only cookie on the current host
-            event.cookies.delete(name, { path: "/" })
-
-            // 2) Clear shared-domain cookie (if we’re using shared-domain mode)
-            if (sharedDomain) {
-              event.cookies.delete(name, { path: "/", domain: sharedDomain })
+  const makeClient = () =>
+    createServerClient<Database>(
+      env.PRIVATE_SUPABASE_URL!,
+      env.PRIVATE_SUPABASE_ANON_KEY!,
+      {
+        cookieOptions: { name: names.auth, ...options },
+        cookies: {
+          getAll: () =>
+            event.cookies
+              .getAll()
+              .filter(
+                ({ name, value }) =>
+                  !!value &&
+                  (isAuthSessionCookie(name, names.auth) ||
+                    isAuthSessionCookie(name, `${names.auth}-code-verifier`)),
+              ),
+          setAll: (
+            cookiesToSet: Array<{
+              name: string
+              value: string
+              options: SerializeOptions
+            }>,
+          ) => {
+            if (cookiesToSet.length) event.locals.authCookiesChanged = true
+            for (const { name, value, options: incoming } of cookiesToSet) {
+              // Do not accept a domain supplied by a caller/library. Host-only,
+              // HttpOnly, HTTPS-only in production, Lax for email/Stripe returns.
+              const { domain: _domain, ...rest } = incoming
+              void _domain
+              event.cookies.set(name, value, { ...rest, ...options })
             }
-
-            // Set cookie (shared across subdomains in prod)
-            event.cookies.set(name, value, {
-              ...options,
-              path: "/",
-              ...(sharedDomain ? { domain: sharedDomain } : {}),
-            })
-          })
+          },
+        },
+        global: {
+          fetch: (
+            input: Parameters<typeof fetch>[0],
+            init?: Parameters<typeof fetch>[1],
+          ) => {
+            const controller = new AbortController()
+            const timeout = setTimeout(() => controller.abort(), 4000)
+            return fetch(input, { ...init, signal: controller.signal }).finally(
+              () => clearTimeout(timeout),
+            )
+          },
         },
       },
-      global: {
-        fetch: (
-          input: Parameters<typeof fetch>[0],
-          init?: Parameters<typeof fetch>[1],
-        ) => {
-          const controller = new AbortController()
-          const timeoutId = setTimeout(() => controller.abort(), 4000) // 4-second timeout for Supabase calls
+    )
+  event.locals.supabase = makeClient()
+  event.locals.user = null
+  event.locals.session = null
 
-          return fetch(input, {
-            ...init,
-            signal: controller.signal,
-          }).finally(() => {
-            clearTimeout(timeoutId)
-          })
-        },
-      },
-    },
-  )
+  const clearWebsiteSession = () => {
+    event.locals.authCookiesChanged = true
+    for (const { name } of event.cookies.getAll()) {
+      if (isAuthSessionCookie(name, names.auth))
+        event.cookies.delete(name, options)
+    }
+    event.cookies.delete(names.activity, options)
+    event.cookies.delete("lm_claim_check", { path: "/" })
+    event.locals.user = null
+    event.locals.verifiedClaimEmail = undefined
+    // A failed upstream logout must not leave the old client usable downstream.
+    // Keep the PKCE verifier so a valid recovery callback can still complete.
+    event.locals.supabase = makeClient()
+  }
+  event.locals.endWebsiteSession = async () => {
+    try {
+      await event.locals.supabase.auth.signOut({ scope: "local" })
+    } catch {
+      /* local cleanup still takes effect */
+    } finally {
+      clearWebsiteSession()
+    }
+  }
+  event.locals.startWebsiteSession = (session) => {
+    const identity = websiteIdentity(session.access_token, session.user.id)
+    const receipt = identity && issueActivity(key, identity, host)
+    if (!receipt) return false
+    event.locals.authCookiesChanged = true
+    event.cookies.set(names.activity, receipt, {
+      ...options,
+      maxAge: 24 * 3600,
+    })
+    return true
+  }
 
-  let supaUser: { id: string; email: string } | null = null
-
-  try {
-    const { data, error: supaErr } = await event.locals.supabase.auth.getUser()
-
-    if (
-      supaErr &&
-      (supaErr as { code?: string }).code === "refresh_token_not_found"
-    ) {
-      const host = event.url.hostname
-      const sharedDomain =
-        !dev &&
-        !building &&
-        !host.endsWith(".vercel.app") &&
-        (host === ROOT_DOMAIN || host.endsWith(`.${ROOT_DOMAIN}`))
-          ? ROOT_DOMAIN_COOKIE
-          : undefined
-
-      for (const c of event.cookies.getAll()) {
-        if (c.name.startsWith("sb-")) {
-          // host-only
-          event.cookies.delete(c.name, { path: "/" })
-
-          // shared-domain
-          if (sharedDomain) {
-            event.cookies.delete(c.name, { path: "/", domain: sharedDomain })
+  // Anonymous traffic does not need an upstream auth lookup. Existing sessions
+  // are never bootstrapped from an absent/expired activity receipt. A fresh
+  // successful password login or provider callback is the only issuance path.
+  const hasSessionCookie = event.cookies
+    .getAll()
+    .some(({ name, value }) => !!value && isAuthSessionCookie(name, names.auth))
+  // A PKCE exchange must be allowed to complete even when a previous session
+  // has expired. This callback has no authenticated application authority
+  // until the provider successfully exchanges its code.
+  const exchangingCode =
+    event.url.pathname === "/auth/callback" &&
+    event.url.searchParams.has("code")
+  if (hasSessionCookie && !exchangingCode) {
+    try {
+      const { data, error: supaErr } =
+        await event.locals.supabase.auth.getUser()
+      if (
+        supaErr &&
+        (supaErr as { code?: string }).code === "refresh_token_not_found"
+      ) {
+        clearWebsiteSession()
+      } else if (!supaErr && data?.user?.email) {
+        const rawUser = data.user
+        // getUser is authoritative; the token below is only used to bind the
+        // signed inactivity receipt to its session_id, never to trust a user.
+        const { data: sessionData, error: sessionError } =
+          await event.locals.supabase.auth.getSession()
+        if (!sessionError) {
+          const session = sessionData.session
+          const identity =
+            session && websiteIdentity(session.access_token, rawUser.id)
+          const receipt = event.cookies.get(names.activity)
+          if (
+            !identity ||
+            !activityValid(receipt, key, identity, host, admin)
+          ) {
+            // Keep an outstanding recovery verifier even if the provider
+            // removes it as a side effect of local logout.
+            const verifier = event.cookies
+              .getAll()
+              .filter(
+                ({ name, value }) =>
+                  !!value &&
+                  isAuthSessionCookie(name, `${names.auth}-code-verifier`),
+              )
+            await event.locals.endWebsiteSession()
+            for (const { name, value } of verifier) {
+              event.cookies.set(name, value, { ...options, maxAge: 900 })
+            }
+          } else {
+            event.locals.user = { id: rawUser.id, email: rawUser.email! }
+            if (rawUser.email_confirmed_at)
+              event.locals.verifiedClaimEmail = rawUser.email
+            const prefetch =
+              event.request.headers.get("purpose") === "prefetch" ||
+              event.request.headers.get("sec-purpose")?.includes("prefetch") ===
+                true ||
+              event.request.headers.get("x-sveltekit-preload") === "true"
+            if (
+              countsAsActivity(
+                event.url.pathname,
+                event.route.id,
+                event.request.method,
+                prefetch,
+              )
+            ) {
+              const renewed = issueActivity(key, identity, host)
+              if (renewed) {
+                event.locals.authCookiesChanged = true
+                event.cookies.set(names.activity, renewed, {
+                  ...options,
+                  maxAge: 24 * 3600,
+                })
+              }
+            }
           }
         }
       }
+    } catch {
+      // Transient provider failure does not destroy a valid existing session.
+      console.warn("[auth:getUser] provider unavailable")
     }
-
-    const rawUser = data?.user
-    if (!supaErr && rawUser?.email) {
-      supaUser = { id: rawUser.id, email: rawUser.email }
-      if (rawUser.email_confirmed_at)
-        event.locals.verifiedClaimEmail = rawUser.email
-    }
-  } catch (err) {
-    console.warn("[auth:getUser] suppressed error", err)
-  }
-
-  // Quiet auth logs unless explicitly enabled
-  if (
-    dev &&
-    env.PRIVATE_DEBUG_AUTH === "1" &&
-    event.url.pathname !== "/flutter_service_worker.js"
-  ) {
-    console.debug("[auth:getUser]", {
-      path: event.url.pathname,
-      userId: supaUser?.id ?? null,
-      hasEmail: !!supaUser?.email,
-    })
-  }
-
-  event.locals.user = supaUser
-  event.locals.session = null
-
-  if (
-    dev &&
-    env.PRIVATE_DEBUG_AUTH === "1" &&
-    event.url.pathname !== "/flutter_service_worker.js"
-  ) {
-    console.debug("[auth]", {
-      path: event.url.pathname,
-      hasUser: !!event.locals.user,
-      hasSession: !!event.locals.session,
-    })
   }
 
   event.locals.safeGetSession = async () => {
+    const verified = event.locals.user
+    if (!verified) return { session: null, user: null, amr: null }
     try {
       const { data, error: authError } =
         await event.locals.supabase.auth.getUser()
       const u =
-        !authError && data?.user?.email
+        !authError && data?.user?.email && data.user.id === verified.id
           ? { id: data.user.id, email: data.user.email }
           : null
+      if (!u) return { session: null, user: null, amr: null }
       const { data: aal } =
         await event.locals.supabase.auth.mfa.getAuthenticatorAssuranceLevel()
       return {
@@ -550,7 +626,6 @@ const supabase: Handle = async ({ event, resolve }) => {
   }
 
   return resolve(event, {
-    // Keep Supabase's required header passthroughs
     filterSerializedResponseHeaders(name) {
       return name === "content-range" || name === "x-supabase-api-version"
     },
@@ -561,15 +636,21 @@ const supabase: Handle = async ({ event, resolve }) => {
 // 4) CSRF Protection (scoped to /account)
 // -------------------------------
 const csrfGuard: Handle = async ({ event, resolve }) => {
-  if (
-    event.request.method !== "GET" &&
-    event.request.method !== "OPTIONS" &&
-    event.url.pathname.startsWith("/account")
-  ) {
+  const path = event.url.pathname
+  const route = event.route.id ?? ""
+  const protectedForm =
+    path === "/account" ||
+    path.startsWith("/account/") ||
+    route.startsWith("/(admin)/account") ||
+    path === "/access" ||
+    path.startsWith("/login/") ||
+    path === "/contact_us"
+  if (!isReadMethod(event.request.method) && protectedForm) {
     const origin = event.request.headers.get("origin")
     if (!origin || origin !== event.url.origin) {
       return new Response("Cross-site request forgery detected.", {
         status: 403,
+        headers: { "Cache-Control": "private, no-store" },
       })
     }
   }
@@ -671,23 +752,30 @@ const adminAuthorization: Handle = async ({ event, resolve }) => {
 
 const limiter = createRateLimiter()
 
-const rateLimit: Handle = async ({ event, resolve }) => {
-  const { pathname } = event.url
-  const method = event.request.method
-  if (building) return resolve(event)
-
-  const rule = requestRateRule({
-    pathname,
-    method,
-    ip: event.locals.clientIp,
-    userId: event.locals.user?.id,
-  })
-  if (rule) {
-    const decision = limiter.check(rule.key, rule.limit)
-    if (!decision.allowed) return rateLimitResponse(rule, decision.retryAfter)
+function scopedRateLimit(account: boolean): Handle {
+  return async ({ event, resolve }) => {
+    if (building) return resolve(event)
+    const rule = requestRateRule({
+      pathname: event.url.pathname,
+      method: event.request.method,
+      ip: event.locals.clientIp,
+      userId: account ? event.locals.user?.id : undefined,
+    })
+    if (rule && rule.key.startsWith("acct:") === account) {
+      const decision = limiter.check(rule.key, rule.limit)
+      if (!decision.allowed)
+        return rateLimitResponse(
+          rule,
+          decision.retryAfter,
+          event.request,
+          stringify,
+        )
+    }
+    return resolve(event)
   }
-  return resolve(event)
 }
+const publicRateLimit = scopedRateLimit(false)
+const rateLimit = scopedRateLimit(true)
 
 // -------------------------------
 // 6) Site Gate
@@ -697,7 +785,10 @@ const siteGate: Handle = async ({ event, resolve }) => {
   if (!env.PRIVATE_SITE_ACCESS_PASSWORD) return resolve(event)
 
   const { pathname, search } = event.url
-  const hasCookie = event.cookies.get("site_access_granted") === "true"
+  const hasCookie = hasAccess(
+    event.cookies.get("site_access_granted"),
+    siteScope(),
+  )
 
   // Optional verbose site-gate logging; off by default
   if (
@@ -724,8 +815,8 @@ const siteGate: Handle = async ({ event, resolve }) => {
   const nextTarget = pathname + (search || "")
   const redirectTo = `/access?gate=site&next=${encodeURIComponent(nextTarget)}`
 
-  // Log only on actual redirect
-  console.info("[siteGate] redirect", { to: redirectTo })
+  // Avoid caching gate decisions or logging potentially sensitive query data.
+  event.setHeaders({ "Cache-Control": "private, no-store" })
   throw redirect(303, redirectTo)
 }
 
@@ -777,8 +868,9 @@ export const handle: Handle = sequence(
   cloudflareAccessMeta, // verified Access assertion for protected admin surfaces
   siteGate,
   securityHeaders,
+  csrfGuard,
+  publicRateLimit, // reject public abuse before the provider lookup
   supabase,
   adminAuthorization,
-  csrfGuard,
   rateLimit,
 )

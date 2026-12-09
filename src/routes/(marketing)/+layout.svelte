@@ -10,7 +10,7 @@
   }
 
   const { children }: Props = $props()
-  const HOME_HREF = dev ? "/" : WebsiteBaseUrl
+  const HOME_HREF = "/"
 
   // Svelte Click-Toggle for Desktop Dropdown
   let productsOpen = $state(false)

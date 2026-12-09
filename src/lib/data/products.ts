@@ -39,6 +39,8 @@ export type Product = {
   stripe_price_id?: string
   stripe_mode?: "payment" | "subscription"
   hidden?: boolean
+  /** Internal entitlement/bundle entry, never a standalone checkout selection. */
+  bundleOnly?: boolean
 }
 
 export const allProducts: Product[] = [
@@ -118,6 +120,7 @@ export const allProducts: Product[] = [
     id: "hoverboard", // Matches the ID of Product A
     href: "/products/hover",
     name: "Hoverboard Schematics (Included)",
+    bundleOnly: true,
     title: "Included with Society Membership",
     tagline: "The Schematics - Included Free",
     features: [],

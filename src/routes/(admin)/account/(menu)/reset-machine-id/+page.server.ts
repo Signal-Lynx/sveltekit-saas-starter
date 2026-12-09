@@ -124,14 +124,14 @@ async function doReset({ request, locals, getClientAddress }: ActionEvent) {
     return fail(401, { error: "Authentication required. Please log in." })
 
   const formData = await request.formData()
-  const licenseKey = (formData.get("licenseKey") as string)?.trim()
+  const rawLicense = formData.get("licenseKey")
+  const licenseKey = typeof rawLicense === "string" ? rawLicense.trim() : ""
   if (!licenseKey) return fail(400, { error: "License Key is required." })
 
   const email: string = user.email ?? ""
-  if (!email) {
-    return fail(400, {
-      error:
-        "Your account email is missing. Please update it in your settings.",
+  if (!email || email !== locals.verifiedClaimEmail) {
+    return fail(403, {
+      error: "Please verify your account email before resetting your license.",
       licenseKey,
     })
   }
@@ -179,6 +179,7 @@ async function doReset({ request, locals, getClientAddress }: ActionEvent) {
       method: "POST",
       headers: resetHeaders,
       body: JSON.stringify({ license_key: licenseKey, email }),
+      retryMode: "no-replay",
       firstTimeoutMs: 2000,
       retryTimeoutMs: 3000,
     })

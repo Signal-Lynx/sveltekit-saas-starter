@@ -1,36 +1,19 @@
+import {
+  mintAccess,
+  siteScope,
+  purchaseScope,
+} from "#lib/server/gate-access.ts"
+import { passphraseMatches, grantLifetime } from "#lib/server/access-grants.ts"
+import { safeNext } from "#lib/server/safe-redirect.ts"
 // src/routes/(marketing)/access/+page.server.ts
 import { fail, redirect, type Actions } from "@sveltejs/kit"
 import * as env from "$app/env/private"
-import { createHash, timingSafeEqual } from "node:crypto"
-
-/**
- * Constant-time string comparison using sha256 digests so we don't leak timing
- * even when lengths differ. This keeps the observable behavior identical while
- * being safer than a naive equality check.
- */
-function constantTimeEquals(a: string, b: string): boolean {
-  const dh1 = createHash("sha256").update(a, "utf8").digest()
-  const dh2 = createHash("sha256").update(b, "utf8").digest()
-  return timingSafeEqual(dh1, dh2)
-}
-
 type GateType = "site" | "purchase"
 
 const COOKIE = {
   site: "site_access_granted",
   purchase: "purchase_access_granted",
 } as const
-
-/**
- * Only allow relative, same-origin paths; fall back to "/".
- * Disallows "//example.com" and other protocol-relative tricks.
- */
-function sanitizeNext(url: URL): string {
-  const nextParam = url.searchParams.get("next") ?? "/"
-  return nextParam.startsWith("/") && !nextParam.startsWith("//")
-    ? nextParam
-    : "/"
-}
 
 /** Shared cookie options with secure set based on protocol. */
 function cookieBase(url: URL) {
@@ -44,7 +27,7 @@ function cookieBase(url: URL) {
 }
 
 export const actions: Actions = {
-  default: async ({ request, cookies, url }) => {
+  default: async ({ request, cookies, url, locals }) => {
     // --- Cookie hygiene: clear known legacy/path-scoped variants (no-ops if absent) ---
     cookies.delete(COOKIE.site, { path: "/access" })
     cookies.delete(COOKIE.site, { path: "/account" })
@@ -58,16 +41,19 @@ export const actions: Actions = {
     const rawGate = (formData.get("gateType")?.toString() ?? "").trim()
     const gateType: GateType = rawGate === "purchase" ? "purchase" : "site"
 
-    const next = sanitizeNext(url)
+    const next = safeNext(url.searchParams.get("next"), "/")
     const baseCookie = cookieBase(url)
 
     // --- SITE GATE ---
     if (gateType === "site") {
       const configured = env.PRIVATE_SITE_ACCESS_PASSWORD ?? ""
-      if (password && configured && constantTimeEquals(password, configured)) {
-        cookies.set(COOKIE.site, "true", {
+      if (password && configured && passphraseMatches(password, configured)) {
+        const grant = mintAccess(siteScope())
+        if (!grant)
+          return fail(503, { error: "Access temporarily unavailable." })
+        cookies.set(COOKIE.site, grant, {
           ...baseCookie,
-          maxAge: 60 * 60 * 24 * 7, // 7 days
+          maxAge: grantLifetime.site, // 7 days
         })
         if (process.env.NODE_ENV !== "production") {
           console.info("[access action] site gate PASSED; redirecting to", next)
@@ -83,10 +69,19 @@ export const actions: Actions = {
       if (!configured) {
         return fail(403, { error: "Purchase gate is disabled." })
       }
-      if (password && constantTimeEquals(password, configured)) {
-        cookies.set(COOKIE.purchase, "true", {
+      if (password && passphraseMatches(password, configured)) {
+        if (!locals.user)
+          return fail(401, {
+            error: "Sign in before requesting purchase access.",
+          })
+        const grant = mintAccess(purchaseScope(locals.user.id))
+        if (!grant)
+          return fail(503, {
+            error: "Purchase access temporarily unavailable.",
+          })
+        cookies.set(COOKIE.purchase, grant, {
           ...baseCookie,
-          maxAge: 60 * 30, // 30 minutes to complete purchase
+          maxAge: grantLifetime.purchase, // 30 minutes to complete purchase
         })
         if (process.env.NODE_ENV !== "production") {
           console.info(

@@ -1,6 +1,7 @@
 <!-- FILE: src/routes/(marketing)/contact_us/+page.svelte -->
 <script lang="ts">
   import { enhance } from "$app/forms"
+  import { dev } from "$app/env"
   import type { SubmitFunction } from "$app/forms"
   import { tick, onMount } from "svelte"
   import type { FullAutoFill } from "svelte/elements"
@@ -14,6 +15,7 @@
 
   // Turnstile state
   let captchaToken = $state("")
+  const captchaRequired = !dev || !!publicEnv.PUBLIC_TURNSTILE_SITE_KEY
   let widgetEl: HTMLDivElement | null = $state(null)
 
   onMount(() => {
@@ -46,6 +48,8 @@
         ts.render(widgetContainer, {
           sitekey: publicEnv.PUBLIC_TURNSTILE_SITE_KEY,
           theme: "dark",
+          action: "contact",
+          "response-field": false,
           callback(token: string) {
             captchaToken = token
           },
@@ -155,7 +159,7 @@
     loading = true
     clearErrors()
 
-    if (!captchaToken) {
+    if (captchaRequired && !captchaToken) {
       loading = false
       errors = { _: "Please complete the CAPTCHA." }
       cancel()

@@ -66,6 +66,9 @@
         {/if}
       {/each}
     </nav>
+    <form method="POST" action="/account/sign_out" class="mt-4">
+      <button type="submit" class="btn btn-ghost btn-sm">Sign out</button>
+    </form>
   </aside>
 
   <main class="flex-1 min-w-0 p-4 sm:p-6">

@@ -1,6 +1,7 @@
 <!-- src/routes/(marketing)/login/sign_in/+page.svelte -->
 <script lang="ts">
   import { enhance } from "$app/forms"
+  import { page } from "$app/state"
 
   type FormState = {
     email?: string
@@ -19,6 +20,13 @@
 </svelte:head>
 
 <h1 class="text-2xl font-bold mb-6">Sign In</h1>
+
+{#if page.url.searchParams.get("auth_error") === "1"}
+  <div role="alert" class="alert alert-warning text-sm mb-4">
+    The authentication link could not be completed. Sign in or request a new
+    link.
+  </div>
+{/if}
 
 <form
   method="POST"

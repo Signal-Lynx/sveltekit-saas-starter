@@ -44,6 +44,7 @@ export const variables = defineEnvVars({
   PRIVATE_RECAPTCHA_SECRET: { schema: optionalValue },
   PRIVATE_REQ_SAMPLE_N: { schema: optionalValue },
   PRIVATE_SES_CONFIGURATION_SET: { schema: optionalValue },
+  PRIVATE_ACCESS_GRANT_KEY: { schema: optionalValue },
   PRIVATE_SITE_ACCESS_PASSWORD: { schema: optionalValue },
   PRIVATE_SLOW_REQ_MS: { schema: optionalValue },
   PRIVATE_STRIPE_API_KEY: { schema: optionalValue },

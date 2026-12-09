@@ -101,13 +101,14 @@
       class="stroke-current shrink-0 h-6 w-6"
       fill="none"
       viewBox="0 0 24 24"
-      ><path
+    >
+      <path
         stroke-linecap="round"
         stroke-linejoin="round"
         stroke-width="2"
         d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-      /></svg
-    >
+      />
+    </svg>
     <div>
       <h3 class="font-bold">License Server Unavailable</h3>
       <div class="text-sm">
@@ -125,9 +126,9 @@
   </h1>
   <p class="mt-2 text-sm md:text-base text-base-content/70 max-w-3xl">
     Resetting clears all existing machine activations for a license so you can
-    activate on a new computer. Self-service resets are limited to <b
-      >once every 30 days</b
-    > per license.
+    activate on a new computer. Self-service resets are limited to <b>
+      once every 30 days
+    </b> per license.
   </p>
 </div>
 
@@ -163,11 +164,11 @@
                           {fmtDate(
                             cooldowns[e.license_key] || nextResetTimestamp(e),
                           )}
-                          (<span class="font-medium text-base-content/70"
-                            >{humanUntil(
+                          (<span class="font-medium text-base-content/70">
+                            {humanUntil(
                               cooldowns[e.license_key] || nextResetTimestamp(e),
-                            )}</span
-                          >)
+                            )}
+                          </span>)
                         {:else}
                           Unknown
                         {/if}
@@ -262,10 +263,10 @@
                           d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
                         />
                       </svg>
-                      <span
-                        >{form.message ??
-                          "Machine activations were reset successfully."}</span
-                      >
+                      <span>
+                        {form.message ??
+                          "Machine activations were reset successfully."}
+                      </span>
                     </div>
                   {:else if form?.error}
                     <div role="alert" class="alert alert-error mt-2">
@@ -289,10 +290,10 @@
                       role="alert"
                       class="alert mt-2 bg-base-200 text-base-content"
                     >
-                      <span
-                        >We’ve sent your early-reset request to support. We’ll
-                        follow up by email.</span
-                      >
+                      <span>
+                        We’ve sent your early-reset request to support. We’ll
+                        follow up by email.
+                      </span>
                     </div>
                   {/if}
                 {/if}
@@ -308,9 +309,9 @@
     <div class="mt-4 text-xs md:text-sm text-base-content/70">
       Need another reset inside 30 days? Click <b>Request early reset</b> next
       to that license, or contact support at
-      <a class="link link-hover text-primary" href={mailtoHref}
-        >{SITE_CONFIG.machineResetEmail}</a
-      >.
+      <a class="link link-hover text-primary" href={mailtoHref}>
+        {SITE_CONFIG.machineResetEmail}
+      </a>.
     </div>
   </div>
 </div>

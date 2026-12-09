@@ -1,3 +1,4 @@
+import { hasAccess, betaScope } from "#lib/server/gate-access.ts"
 import { error } from "@sveltejs/kit"
 import type { PageServerLoad } from "./$types"
 import { getBetaProductById } from "#lib/data/beta_products.ts"
@@ -27,7 +28,11 @@ export const load: PageServerLoad = async (event) => {
     : undefined
   const status = decideDownload(policy, {
     betaTester: profile.is_beta_tester === true,
-    betaUnlocked: cookies.get(product.cookieName) === "true",
+    betaUnlocked:
+      hasAccess(
+        cookies.get(product.cookieName),
+        betaScope(product, event.locals.user?.id),
+      ),
     ownedProductIds: state?.ownedProductIds,
     lmError: state?.lmError,
   })

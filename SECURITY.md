@@ -122,3 +122,19 @@ npm audit
 ```
 
 Review GitHub Actions and Dependabot alerts after the push. A clean audit is a point-in-time result, not a guarantee of future security. Verify actual hosted startup, login, existing licenses, authorized downloads, billing portal, test-mode checkout and fulfillment, and authorized admin access. A successful build alone does not prove those runtime integrations. Keep a known-good deployment available for rollback.
+
+### Security update: sessions and access gates
+
+Set `PRIVATE_ACCESS_GRANT_KEY` to a stable random 32-byte (64 hexadecimal character) secret in each environment. Generate one with:
+
+```sh
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Keep the value server-side and outside Git; use separate keys for development, preview and production. The website automatically signs its access grants and session activity receipts. No extra credential or token registration is needed. Leave the gate passphrases blank to disable the corresponding optional gates; the signing key is still needed for login.
+
+Existing sessions and previously issued gate cookies are retired on upgrade; sign in again and request a new recovery email if an old link no longer works. Customer sessions expire after six hours of inactivity, and admin sessions after four. New passwords require at least 15 characters (maximum 72 UTF-8 bytes), with no character-class rules; existing passwords are not changed. Forgotten-password recovery uses an emailed link, not the old password. Use your Supabase project's matching password settings and qualify recovery before release.
+
+Checkout and billing-portal session creation now require explicit POST confirmation. Use your own Stripe Price IDs in the catalog and the sample bundle mapping in the checkout route. Keep internal bonus entries marked `bundleOnly: true` and hidden. Webhooks and fulfillment still belong to your licensing backend. The existing Key Commander API key remains the default error-reporting credential.
+
+For production signup and contact forms, configure both Cloudflare Turnstile keys; the verifier requires the appropriate action and hostname. Local development without configured CAPTCHA keys is supported. Keep normal customer, checkout, download and administrator workflows working; do not introduce additional global challenges or lockouts.

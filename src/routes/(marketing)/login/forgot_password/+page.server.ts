@@ -90,20 +90,10 @@ export const actions: Actions = {
 
       if (error) {
         // Do not leak enumeration hints to client; log server-side only.
-        console.error(
-          "Password reset error (suppressed from client):",
-          error.message,
-        )
+        console.warn("[password reset] provider returned an error")
       }
-    } catch (err) {
-      // Any unexpected error is also suppressed to the client
-      const msg =
-        err instanceof Error
-          ? err.message
-          : typeof err === "string"
-            ? err
-            : "Unknown error"
-      console.error("Password reset unexpected error (suppressed):", msg)
+    } catch {
+      console.warn("[password reset] provider unavailable")
       // Intentionally fall through to success response to avoid enumeration.
     }
 

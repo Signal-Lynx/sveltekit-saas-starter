@@ -90,6 +90,18 @@ export function requestRateRule({
         message: "Too many attempts. Please try again in a minute.",
       }
     }
+    if (
+      (pathname === "/login/sign_up" ||
+        pathname === "/login/forgot_password") &&
+      ipKey
+    ) {
+      return {
+        key: `auth:${pathname}:${ipKey}`,
+        limit: 5,
+        response: "action",
+        message: "Too many attempts. Please try again in a minute.",
+      }
+    }
     if (pathname === "/contact_us" && ipKey) {
       return {
         key: `contact:${ipKey}`,
@@ -124,6 +136,8 @@ export function requestRateRule({
 export function rateLimitResponse(
   rule: RateRule,
   retryAfter: number,
+  request?: Request,
+  serialize?: (data: unknown) => string,
 ): Response {
   const headers = {
     "Cache-Control": "private, no-store",
@@ -135,15 +149,21 @@ export function rateLimitResponse(
       { status: 429, headers },
     )
   }
-  if (rule.response === "action") {
-    // Preserve the existing action envelope for this candidate; verify actual
-    // framework enhanced-form handling in the combined preview checks.
+  if (
+    rule.response === "action" &&
+    request?.headers.get("x-sveltekit-action") === "true" &&
+    serialize
+  ) {
+    // SvelteKit deserialize expects the action data to be a devalue string.
+    // Non-enhanced forms receive a readable 429 instead of framework JSON.
+    const data = {
+      errorMessage: rule.message,
+      error: rule.message,
+      errors: { _: rule.message },
+    }
     return Response.json(
-      { type: "failure", status: 429, data: { errorMessage: rule.message } },
-      {
-        status: 429,
-        headers: { ...headers, "x-sveltekit-action": "true" },
-      },
+      { type: "failure", status: 429, data: serialize(data) },
+      { status: 429, headers: { ...headers, "x-sveltekit-action": "true" } },
     )
   }
   return new Response(rule.message, { status: 429, headers })

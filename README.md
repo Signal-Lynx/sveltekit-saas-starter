@@ -297,3 +297,19 @@ SvelteKit SaaS starter, Supabase Auth, Stripe subscriptions, Stripe webhooks, on
 - `PRIVATE_LM108_RECONCILE_SANDBOX_URL` is optional and must remain unset for normal production use. The existing license claim and entitlement API remains the default.
 - The bundled sample catalog and download policy use Hoverboard, Society (including Hoverboard access), and Timeline C. When customizing the products, update `src/lib/data/products.ts`, `src/lib/data/beta_products.ts`, `src/config.ts`, and `src/lib/server/customer-access.ts` together. Keep the exact identifier aliases in `src/lib/server/entitlement-policy.ts` aligned with your License Manager.
 - Run `npm ci`, `npm run format`, `npm run lint`, `npm run check`, `npm run test:run`, `node --test "scripts/*.test.mjs"`, and `npm run build` using Node 24 before releasing changes. Use test-mode provider credentials for checkout and fulfillment testing.
+
+### Security update: sessions and access gates
+
+Set `PRIVATE_ACCESS_GRANT_KEY` to a stable random 32-byte (64 hexadecimal character) secret in each environment. Generate one with:
+
+```sh
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Keep the value server-side and outside Git; use separate keys for development, preview and production. The website automatically signs its access grants and session activity receipts. No extra credential or token registration is needed. Leave the gate passphrases blank to disable the corresponding optional gates; the signing key is still needed for login.
+
+Existing sessions and previously issued gate cookies are retired on upgrade; sign in again and request a new recovery email if an old link no longer works. Customer sessions expire after six hours of inactivity, and admin sessions after four. New passwords require at least 15 characters (maximum 72 UTF-8 bytes), with no character-class rules; existing passwords are not changed. Forgotten-password recovery uses an emailed link, not the old password. Use your Supabase project's matching password settings and qualify recovery before release.
+
+Checkout and billing-portal session creation now require explicit POST confirmation. Use your own Stripe Price IDs in the catalog and the sample bundle mapping in the checkout route. Keep internal bonus entries marked `bundleOnly: true` and hidden. Webhooks and fulfillment still belong to your licensing backend. The existing Key Commander API key remains the default error-reporting credential.
+
+For production signup and contact forms, configure both Cloudflare Turnstile keys; the verifier requires the appropriate action and hostname. Local development without configured CAPTCHA keys is supported. Keep normal customer, checkout, download and administrator workflows working; do not introduce additional global challenges or lockouts.
