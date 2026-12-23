@@ -76,7 +76,7 @@
       "esbuild": "0.28.2"
     },
     "@tailwindcss/typography": {
-      "postcss-selector-parser": "7.1.6"
+      "postcss-selector-parser": "7.2.1"
     }
   },
   "allowScripts": {
