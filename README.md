@@ -4,6 +4,16 @@ A production-ready SvelteKit SaaS starter with Supabase Auth + Postgres, Stripe 
 
 The template ships with a fictional brand (“Paradox Innovations”) so you can see real flows, and better understand this website template. Allowing you to quickly “de-Paradox” the template, and make it your own.
 
+## Try the live demo
+
+**[Launch the interactive Paradox Innovations demo](https://demo.signallynx.com/)** — explore the template before you download or install it.
+
+- Browse the storefront, product catalog, documentation, and articles.
+- Try a [simulated customer dashboard](https://demo.signallynx.com/account/) and example checkout, billing, and downloads.
+- Explore the [read-only admin preview](https://demo.signallynx.com/admin/) with fictional customer and revenue data.
+
+No signup, payment information, or installation is required. The demo uses simulated data and does not connect to live billing, licensing, or customer systems.
+
 Links
 • Template repo: https://github.com/Signal-Lynx/sveltekit-saas-starter  
 • Signal Lynx: https://signallynx.com  
