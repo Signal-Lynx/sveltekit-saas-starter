@@ -27,7 +27,7 @@
     </li>
     <li>
       <strong>Cancel anytime:</strong> Use the
-      <a href="/account/billing/manage">Manage Subscription</a> portal.
+      <a href="/account#billing">Manage Subscription</a> portal.
     </li>
     <li>
       <strong>Chargebacks:</strong> Please contact us first; unauthorized chargebacks

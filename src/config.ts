@@ -85,7 +85,7 @@ export const WebsiteName: string = fromEnv(
 // Trim trailing slashes from base URL to avoid accidental double-slashes when composing URLs downstream.
 export const WebsiteBaseUrl: string = fromEnv(
   "PUBLIC_WEBSITE_BASE_URL",
-  "http://localhost:5173",
+  "https://demo.signallynx.com",
 ).replace(/\/+$/, "")
 
 validateBaseUrl(WebsiteBaseUrl)
@@ -113,7 +113,7 @@ export const CreateProfileStep: boolean = parseBool(
 // The custom domain for your PUBLIC assets (e.g., READMEs)
 export const PUBLIC_ASSETS_BASE: string = fromEnv(
   "PUBLIC_ASSETS_BASE",
-  "https://assets.example.com",
+  "https://demo.signallynx.com/samples",
 )
 
 // The path (or absolute base) for the secure downloads API gate

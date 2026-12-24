@@ -36,7 +36,7 @@
   let results: FuseResult<SearchDoc>[] = $state([])
 
   // Keep initial behavior: read query from the URL hash
-  let searchQuery = $state(decodeURIComponent(page.url.hash.slice(1) ?? ""))
+  let searchQuery = $state(browser ? decodeURIComponent(page.url.hash.slice(1) ?? "") : "")
 
   let loading = $state(true)
   let error = $state(false)
@@ -45,7 +45,7 @@
   let focusItem = $state(0)
 
   // --- Utilities ----------------------------------------------------
-  const SEARCH_CACHE_KEY = "slx_search_index_v1"
+  const SEARCH_CACHE_KEY = "paradox_demo_search_v1"
 
   function safeFocus(id: string) {
     const el = document.getElementById(id)
@@ -73,23 +73,7 @@
         }
       }
 
-      if (!payload) {
-        const response = await fetch("/search/api.json", {
-          signal: abortCtrl.signal,
-          headers: { Accept: "application/json" },
-          credentials: "same-origin",
-        })
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`)
-        }
-        payload = (await response.json()) as SearchPayload
-
-        try {
-          sessionStorage.setItem(SEARCH_CACHE_KEY, JSON.stringify(payload))
-        } catch {
-          /* no-op */
-        }
-      }
+      if (!payload) throw new Error("Static search data unavailable")
 
       if (payload && payload.index && payload.indexData) {
         // The serialized index shape is accepted by parseIndex; cast to any to avoid overly strict typings

@@ -50,3 +50,6 @@ static/downloads/
 *.patch
 LOCALHOST_RESULTS*/
 local-qualification/
+
+# Static public demo output
+demo-dist/

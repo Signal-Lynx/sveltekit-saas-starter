@@ -1,43 +1,14 @@
 <script lang="ts">
-  import { WebsiteName } from "../../../config"
-  import { page } from "$app/state"
-  const next = $derived(page.url.searchParams.get("next"))
-  const signInHref = $derived(
-    next ? `/login/sign_in?next=${encodeURIComponent(next)}` : "/login/sign_in",
-  )
+  let mode = $state('sign-in')
 </script>
-
-<svelte:head>
-  <title>Get Started - {WebsiteName}</title>
-  <meta
-    name="description"
-    content={`Create your ${WebsiteName} account or sign in to continue.`}
-  />
-</svelte:head>
-
-<main class="min-h-[60vh] mx-auto max-w-xl px-4 py-8">
-  <h1 class="text-xl font-bold">Get Started</h1>
-
-  <nav class="mt-3" aria-label="Get started">
-    <a
-      href="/login/sign_up"
-      class="btn btn-primary mt-3 btn-wide btn-gradient-electric"
-      data-sveltekit-preload-data="hover"
-      aria-label="Sign Up"
-    >
-      Sign Up
-    </a>
-  </nav>
-
-  <h2 class="text-xl mt-6">Already have an account?</h2>
-  <nav class="mt-3" aria-label="Existing users">
-    <a
-      href={signInHref}
-      class="btn btn-primary mt-3 btn-wide btn-gradient-electric"
-      data-sveltekit-preload-data="hover"
-      aria-label="Sign In"
-    >
-      Sign In
-    </a>
-  </nav>
-</main>
+<svelte:head><title>Operator access | Paradox Innovations demo</title></svelte:head>
+<div class="min-h-[65vh] flex items-center justify-center px-4 py-10">
+  <div class="card bg-base-200 w-full max-w-md shadow-xl"><div class="card-body">
+    <h1 class="card-title text-3xl text-primary">Operator access</h1>
+    <p>This public demo uses a fictional operator. No credentials, email address or password are collected.</p>
+    <div class="tabs tabs-box mt-4"><button class="tab" class:tab-active={mode==='sign-in'} onclick={()=>mode='sign-in'}>Sign in</button><button class="tab" class:tab-active={mode==='sign-up'} onclick={()=>mode='sign-up'}>Create account</button></div>
+    <p class="mt-2">{mode==='sign-in'?'Enter the demo as an existing customer.':'Preview a new customer experience. No actual user is created.'}</p>
+    <a href="/account" class="btn btn-primary btn-gradient-electric mt-4">{mode==='sign-in'?'Enter demo account':'Preview new account'}</a>
+    <a href="/" class="link text-center">Back to homepage</a>
+  </div></div>
+</div>

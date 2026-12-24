@@ -14,3 +14,5 @@ export const load: PageServerLoad = ({ params }) => {
     href: articleHref(found.meta.slug),
   }
 }
+
+export const entries = () => [{slug:"hr-policy-temporal-duplicates"},{slug:"case-file-timeline-b"}]

@@ -10,7 +10,7 @@
     "dev": "vite dev",
     "sync": "svelte-kit sync",
     "build": "svelte-kit sync && vite build",
-    "postbuild": "node scripts/vercel-postbuild-trim.mjs",
+    "postbuild": "node scripts/demo-check.mjs",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "npm run check -- --watch",

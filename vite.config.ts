@@ -1,8 +1,8 @@
 // vite.config.ts
 import { defineConfig } from "vitest/config"
 import { sveltekit } from "@sveltejs/kit/vite"
-import adapterAuto from "@sveltejs/adapter-auto"
-import adapterVercel from "@sveltejs/adapter-vercel"
+import { rmSync } from "node:fs"
+
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte"
 import tailwindcss from "@tailwindcss/vite"
 import path from "node:path"
@@ -10,11 +10,18 @@ import path from "node:path"
 const isVitest = !!process.env.VITEST
 
 // Preserve the existing opt-in adapter selection for production/CI.
-const useVercel =
-  process.env.VERCEL === "1" ||
-  process.env.BUILD_TARGET === "vercel" ||
-  process.env.ADAPTER === "vercel"
-
+// Demo-only adapter: copy client/prerendered assets; never deploy server output.
+const staticDemo = {
+  name: "paradox-demo-static",
+  async adapt(builder: any) {
+    rmSync("demo-dist", { recursive: true, force: true })
+    const dynamic = builder.routes.filter((route: any) => !route.prerender)
+    if (dynamic.length) throw new Error("Non-prerendered demo routes: " + dynamic.map((r: any) => r.id).join(", "))
+    builder.generateEnvModule()
+    builder.writeClient("demo-dist")
+    builder.writePrerendered("demo-dist")
+  }
+}
 const NATIVE_BUILD_TOOLS = [
   "lightningcss",
   "@tailwindcss/oxide",
@@ -32,7 +39,7 @@ export default defineConfig({
           onwarn(warning, handler) {
             handler(warning)
           },
-          adapter: useVercel ? adapterVercel({}) : adapterAuto(),
+          adapter: staticDemo,
           inlineStyleThreshold: 0,
           csrf: {
             trustedOrigins: [],

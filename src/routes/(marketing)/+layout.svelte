@@ -111,7 +111,7 @@
       <li class="md:mx-2"><a href="/articles">Articles</a></li>
       <li class="md:mx-2"><a href="/faq">FAQ</a></li>
       <li class="md:mx-2"><a href="/contact_us">Contact</a></li>
-      <li class="md:mx-2"><a href="/account">Account</a></li>
+      <li class="md:mx-2"><a href="/login">Account</a></li>
       <li class="md:mx-0">
         <a href="/search" aria-label="Search">
           <svg
@@ -171,7 +171,7 @@
         {#each SITE_CONFIG.footerNav.company as item}
           <li><a href={item.href} role="menuitem">{item.name}</a></li>
         {/each}
-        <li><a href="/account" role="menuitem">Account</a></li>
+        <li><a href="/login" role="menuitem">Account</a></li>
       </ul>
     </div>
   </div>
